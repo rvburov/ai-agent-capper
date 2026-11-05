@@ -2,9 +2,8 @@
 резервные коды, доверенные устройства, уведомления)."""
 
 from datetime import datetime
-from functools import cache
 from typing import Annotated, Literal
-from zoneinfo import available_timezones
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
 
@@ -46,15 +45,10 @@ class MeOut(BaseModel):
     deletion_at: datetime | None
 
 
-# Не пояса, а служебные файлы базы: «localtime» — пояс самого сервера (на части систем
-# лежит в /usr/share/zoneinfo), «Factory» — заглушка без смещения
-_NOT_TIMEZONES = frozenset({"localtime", "Factory"})
-
-
-@cache
-def _known_timezones() -> frozenset[str]:
-    # Список поясов читается с диска (tzdata) один раз за процесс
-    return frozenset(available_timezones()) - _NOT_TIMEZONES
+# Служебные файлы и альтернативные деревья tzdata — вне списка IANA для профиля.
+# «localtime» зависит от сервера, «Factory» — заглушка без смещения; остальные имена
+# исключает и zoneinfo.available_timezones().
+_NOT_TIMEZONES = frozenset({"localtime", "Factory", "posixrules"})
 
 
 def _check_profile_name(value: str) -> str:
@@ -66,8 +60,13 @@ def _check_profile_name(value: str) -> str:
 
 def _check_profile_tz(value: str) -> str:
     # Только имена из базы поясов IANA: «Europe/Helsinki», а не путь к файлу или «localtime»
-    if value not in _known_timezones():
+    if value in _NOT_TIMEZONES or value.startswith(("posix/", "right/")):
         raise ValueError("tz")
+    try:
+        # Открываем только выбранный пояс: обход всей tzdata тормозит первый запрос.
+        ZoneInfo(value)
+    except (ValueError, ZoneInfoNotFoundError, OSError):
+        raise ValueError("tz") from None
     return value
 
 
