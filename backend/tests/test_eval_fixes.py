@@ -222,6 +222,7 @@ async def test_plan_refuses_seen_set_and_counts_retry(
     assert abs(plan.worst_usd - plan.per_event_worst_usd * 300) < Decimal("0.01")
     # Модель анализа сменили на ту, что могла видеть матчи набора
     monkeypatch.setattr(smoke_eval, "DEFAULT_SAFE_SINCE", date(2025, 6, 1))
+    monkeypatch.setattr(smoke_eval, "SAFE_SINCE", {"claude-opus-5-5": date(2025, 6, 1)})
     seen = await eval_runs.plan(db, v3.id)
     assert seen.reason == "eval.set_model_seen" and seen.set_seen_since == date(2025, 6, 1)
     user = await db.get_one(User, admin.id)
