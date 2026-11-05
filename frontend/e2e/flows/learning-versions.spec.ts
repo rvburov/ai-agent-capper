@@ -37,7 +37,7 @@ async function runEval(page: Page, admin: Account, option: RegExp, layout = fals
   await dialog.getByRole('button', { name: /^Что прогнать:/ }).click();
   await page.getByRole('option', { name: option }).click();
   await expect(dialog.getByText('Бюджет проверок', { exact: true })).toBeVisible();
-  await expect(dialog.getByText(/пакет.* по ≤ 100 через Batch/)).toBeVisible();
+  await expect(dialog.getByText(/пакет.* по ≤ 100 в фоновой очереди/)).toBeVisible();
   const run = dialog.getByRole('button', { name: 'Запустить прогон' });
   await expect(run).toBeEnabled();
   if (layout) await layoutPhones(page, () => page.getByRole('dialog'));

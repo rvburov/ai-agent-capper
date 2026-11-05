@@ -31,6 +31,7 @@ from app.agent.client import client_for
 from app.agent.config import AgentConfig, load_agent_config
 from app.agent.errors import ClaudeStepError
 from app.agent.parse import parse_text
+from app.agent.provider_search import news_call_budget
 from app.agent.runs import price_for
 from app.agent.schemas import ASSESSMENT_SCHEMA_VERSION
 from app.core.errors import AppError
@@ -154,6 +155,17 @@ _PARSE_STATUS = {
 }
 
 Enqueue = Callable[[int, int, str], Awaitable[None]]
+
+
+async def _analysis_config(
+    db: AsyncSession, user: User, analysis: Analysis | None = None
+) -> AgentConfig:
+    """После первого платного шага анализ не меняет провайдера вместе с настройками."""
+    stored = (analysis.checkpoint or {}).get("provider_config") if analysis is not None else None
+    if isinstance(stored, dict):
+        return AgentConfig.model_validate(stored)
+    source = "own" if user.ai_mode == "own" else "admin"
+    return await load_agent_config(db, key_source=source, user_id=user.id)
 
 
 async def get_owned(
@@ -289,24 +301,36 @@ async def create_from_text(db: AsyncSession, redis: Redis, user: User, text: str
         raise AppError(422, "analysis.text_too_long", max=TEXT_MAX)
     # Разбор — тоже вызов Claude: на паузе и сверх лимита дня ответственной игры не идет
     await play_limits.check(db, user)
-    access = await access_for(db, user, estimate_usd=None)
+    config = await _analysis_config(db, user)
+    access = await access_for(db, user, estimate_usd=None, provider=config.provider, config=config)
     if not access.allowed:
         await _limit_refused(db, user.id, access.reason or "", rollback=False)
         raise AppError(409, access.reason or "ai.no_key", **access.reason_params)
     await _hit_create_limit(redis, user.id)
-    config = await load_agent_config(db)
-    analysis = Analysis(user_id=user.id, input_text=cleaned, input_kind="text", status="parsing")
+    analysis = Analysis(
+        user_id=user.id,
+        input_text=cleaned,
+        input_kind="text",
+        status="parsing",
+        key_source=access.key_source,
+        provider=config.provider,
+        checkpoint={"provider_config": config.model_dump(mode="json")},
+    )
     db.add(analysis)
     await db.commit()
     try:
-        key = await key_for(db, key_source=access.key_source, user_id=user.id)
+        key = await key_for(
+            db, key_source=access.key_source, user_id=user.id, provider=config.provider
+        )
         await db.commit()
         client = client_for(key, timeout=float(config.parse_timeout_s))
         hooks = ParseHooks(db, user, access.key_source, analysis.id)
         parsed = await parse_text(client, cleaned, config, hooks)
     except ClaudeStepError as exc:
         if exc.is_key_failure:
-            await report_key_failure(db, access.key_source, user.id, exc.code)
+            await report_key_failure(
+                db, access.key_source, user.id, exc.code, provider=config.provider
+            )
         analysis.status = "failed"
         analysis.error_code = exc.code
         analysis.error_params = {key: str(value) for key, value in exc.params.items()}
@@ -543,11 +567,15 @@ async def estimate_run(
         )
     news_price = prices.get(config.news_model)
     if news_price is not None and news_matches:
+        news_input, news_output, news_searches = news_call_budget(
+            config.provider,
+            input_tokens=config.estimate_news_input_tokens,
+            max_tokens=config.estimate_news_output_tokens,
+            searches=config.estimate_news_searches,
+        )
         per_match = (
-            _call_cost(
-                news_price, config.estimate_news_input_tokens, config.estimate_news_output_tokens
-            )
-            + config.estimate_news_searches * news_price.search_price
+            _call_cost(news_price, news_input, news_output)
+            + news_searches * news_price.search_price
         )
         cost += news_matches * per_match
     seconds = SECONDS_BASE + SECONDS_NEWS * news_matches
@@ -616,7 +644,7 @@ async def preview(
     analysis = await get_owned(db, user, analysis_id)
     now = utcnow()
     today = now.date()
-    config = await load_agent_config(db)
+    config = await _analysis_config(db, user, analysis)
     version = await active_version(db, user.id)
     params = params_of(version)
     promoted = express_families(await get_app_settings(db))
@@ -630,7 +658,9 @@ async def preview(
         now=now,
         analysis_id=analysis.id,
     )
-    access = await access_for(db, user, estimate_usd=estimate.cost_usd)
+    access = await access_for(
+        db, user, estimate_usd=estimate.cost_usd, provider=config.provider, config=config
+    )
     ids = {pid for event in drafts for pid in (event.player1_id, event.player2_id) if pid}
     facts = await player_facts(db, ids, today=today)
     cutoff = now - timedelta(hours=config.news_ttl_hours)
@@ -730,7 +760,7 @@ async def start_run(
         raise AppError(409, "analysis.bad_state", status=analysis.status)
     now = utcnow()
     today = now.date()
-    config = await load_agent_config(db)
+    config = await _analysis_config(db, user, analysis)
     if _call_still_running(analysis, config, now):
         raise AppError(409, "analysis.step_running")
     settings = await get_app_settings(db)
@@ -759,6 +789,12 @@ async def start_run(
         analysis_id=analysis.id,
     )
     user_id = user.id
+    if "provider_config" not in (analysis.checkpoint or {}):
+        analysis.provider = config.provider
+        analysis.checkpoint = {
+            **(analysis.checkpoint or {}),
+            "provider_config": config.model_dump(mode="json"),
+        }
     try:
         await reserve_for_run(db, user, analysis, estimate_usd=estimate.cost_usd)
     except AppError as exc:
@@ -791,11 +827,18 @@ async def start_run(
         analysis.checkpoint = {
             "matches": {},
             "steps": [step.model_dump(mode="json") for step in steps],
+            "provider_config": config.model_dump(mode="json"),
         }
     else:
         checkpoint = dict(analysis.checkpoint or {})
         checkpoint["steps"] = reset_steps(checkpoint.get("steps") or [])
         analysis.checkpoint = checkpoint
+    analysis.provider = config.provider
+    if "provider_config" not in analysis.checkpoint:
+        analysis.checkpoint = {
+            **analysis.checkpoint,
+            "provider_config": config.model_dump(mode="json"),
+        }
     strategy = await ensure_active(db, user.id)
     analysis.strategy_version_id = strategy.id
     # Промпт и уроки — из активной версии общей линии инструкций (Р25, Т6)
@@ -850,7 +893,7 @@ async def restart_state(db: AsyncSession, user: User, analysis: Analysis) -> Res
         # ленивая загрузка в async — сбой
         await db.refresh(analysis, attribute_names=["updated_at"])
     now = utcnow()
-    config = await load_agent_config(db)
+    config = await _analysis_config(db, user, analysis)
     if _call_still_running(analysis, config, now):
         return RestartOut(
             allowed=False,

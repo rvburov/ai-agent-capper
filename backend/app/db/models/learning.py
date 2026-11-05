@@ -210,6 +210,23 @@ class EvalRun(CreatedAtMixin, Base):
     max_tokens: Mapped[int | None]
 
 
+class ProviderBatch(CreatedAtMixin, Base):
+    """Сохраненные обычные запросы вместо чужого Batch API, без ключей и скидки.
+
+    Состояние каждого запроса сохраняется до отправки. После прерванного платного
+    вызова его нельзя автоматически отправлять второй раз.
+    """
+
+    __tablename__ = "provider_batches"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(16))
+    eval_run_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("eval_runs.id", ondelete="CASCADE"), index=True
+    )
+    state: Mapped[dict[str, Any]] = mapped_column(server_default=sa_text("'{}'::jsonb"))
+
+
 class BatchJob(CreatedAtMixin, Base):
     """Пакет Message Batches API (разборы, eval, тень): худший случай держится в резерве
     бюджета, пока результаты не забраны (app/services/check_runs.py)."""

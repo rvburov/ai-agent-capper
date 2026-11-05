@@ -18,8 +18,10 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.security import crypto
 from app.core.security.tokens import hash_token, new_token
 from app.db.models import (
+    AiConnection,
     Analysis,
     BankrollLedger,
     Bet,
@@ -35,11 +37,15 @@ from app.db.models import (
     WeeklyReport,
 )
 from app.main import create_app
+from app.services import provider_connections
+from app.services.claude_key import KeyCheck
 from app.services.notifications import notify
 from app.services.sessions import utcnow
 from tests.helpers_bets import BetMaker, LegSpec
 from tests.players_world import own_open_bet
 from tests.support import ClientFactory, LoginFn, MadeUser, UserFactory
+from tests.test_provider_connections import KEY, OTHER_KEY, seed_price
+from tests.test_provider_connections import body as provider_body
 
 _SCHEMA = create_app().openapi()
 ID_ROUTES = sorted(
@@ -274,13 +280,99 @@ STRATEGY_ROUTES = {
 }
 
 
+# {provider} — код провайдера, а не id чужого объекта. Эти конкретные маршруты всегда
+# привязаны к вошедшему участнику; успешную мутацию своего подключения при наличии
+# чужого подключения того же провайдера проверяет тест ниже. Дополнительные проверки
+# ключей и тарифов — test_provider_connections.py.
+OWN_PROVIDER_ROUTES = {
+    ("PUT", "/api/me/ai-providers/{provider}"),
+    ("DELETE", "/api/me/ai-providers/{provider}"),
+    ("POST", "/api/me/ai-providers/{provider}/activate"),
+}
+
+
 def test_every_id_route_is_checked() -> None:
     """Новый адрес с id в пути (например, /api/bets/{bet_id}) должен попасть сюда."""
-    checked = set(FOREIGN_CASES) | SHARED_ROUTES | LESSON_ROUTES | STRATEGY_ROUTES
+    checked = (
+        set(FOREIGN_CASES) | SHARED_ROUTES | LESSON_ROUTES | STRATEGY_ROUTES | OWN_PROVIDER_ROUTES
+    )
     assert set(ID_ROUTES) == checked, (
         "добавьте в FOREIGN_CASES проверку чужого объекта для новых адресов"
     )
     assert not set(FOREIGN_CASES) & SHARED_ROUTES
+
+
+@pytest.mark.parametrize(("method", "path"), sorted(OWN_PROVIDER_ROUTES), ids=lambda v: str(v))
+async def test_provider_routes_mutate_only_current_owner(
+    method: str,
+    path: str,
+    make_client: ClientFactory,
+    make_user: UserFactory,
+    login: LoginFn,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """У А и Б один provider=openai: успешное действие А не трогает ключ и выбор Б."""
+    await seed_price(db)
+    owner, alice = await make_user(), await make_user()
+
+    def connection(user_id: int, key: str) -> AiConnection:
+        encrypted, version = crypto.encrypt_str(
+            key, crypto.aad_for("ai_connections.key", f"own:{user_id}:openai")
+        )
+        return AiConnection(
+            scope="own",
+            user_id=user_id,
+            provider="openai",
+            ciphertext=encrypted,
+            key_version=version,
+            last4=key[-4:],
+            verified_at=utcnow(),
+            config=provider_body().settings.model_dump(mode="json"),
+            active=False,
+        )
+
+    foreign, mine = connection(owner.id, KEY), connection(alice.id, OTHER_KEY)
+    db.add_all([foreign, mine])
+    await db.commit()
+    foreign_before = (
+        foreign.ciphertext,
+        foreign.key_version,
+        foreign.last4,
+        foreign.verified_at,
+        foreign.config,
+        foreign.active,
+    )
+
+    async def check(key: str, *, models: tuple[str, ...] = ()) -> KeyCheck:
+        return KeyCheck("ok", models=tuple((model, True) for model in models))
+
+    monkeypatch.setattr(provider_connections, "check_anthropic_key", check)
+    client = await login(await make_client(), alice)
+    payload = (
+        provider_body(key="sk-private-alice-" + "X" * 32).model_dump(mode="json")
+        if method == "PUT"
+        else None
+    )
+    response = await client.request(method, path.replace("{provider}", "openai"), json=payload)
+    assert response.status_code == 200, response.text
+    assert KEY not in response.text and foreign.last4 not in response.text
+    preserved = await db.get_one(AiConnection, foreign.id, populate_existing=True)
+    assert (
+        preserved.ciphertext,
+        preserved.key_version,
+        preserved.last4,
+        preserved.verified_at,
+        preserved.config,
+        preserved.active,
+    ) == foreign_before
+    own = await db.get(AiConnection, mine.id, populate_existing=True)
+    if method == "DELETE":
+        assert own is None
+    elif method == "PUT":
+        assert own is not None and own.last4 == "XXXX"
+    else:
+        assert own is not None and own.active
 
 
 @pytest.mark.parametrize(("method", "path"), sorted(STRATEGY_ROUTES), ids=lambda v: str(v))

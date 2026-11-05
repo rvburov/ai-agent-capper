@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.config import load_agent_config
 from app.agent.runs import Usage, cost_usd
-from app.db.models import AgentRun, AiLimit, Analysis, EvalRun, StrategyVersion
+from app.db.models import AgentRun, AiConnection, AiLimit, Analysis, EvalRun, StrategyVersion
 from app.services.ai_access import call_need_usd
 from app.services.ai_usage import month_of
 from app.services.analysis_run import ACCEPTANCE_MARK
@@ -30,6 +30,51 @@ async def prices(db: AsyncSession) -> None:
     for model in ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"):
         db.add(price_row(model, PRICES_SINCE))
     await db.commit()
+
+
+async def test_usage_settings_follow_own_provider_and_do_not_promise_batch_discount(
+    prices: None,
+    db: AsyncSession,
+    make_client: ClientFactory,
+    make_user: UserFactory,
+    login: LoginFn,
+) -> None:
+    own = await signed_in(make_client, make_user, login, ai_mode="own")
+    shared = await signed_in(make_client, make_user, login, ip="10.0.0.8")
+    config = {
+        "parse_model": "test-model",
+        "news_model": "test-model",
+        "analysis_model": "test-model",
+        "postmortem_model": "test-model",
+        "news_enabled": False,
+    }
+    for scope, provider, user_id in (("own", "gemini", own.id), ("admin", "openai", None)):
+        db.add(
+            AiConnection(
+                scope=scope,
+                provider=provider,
+                user_id=user_id,
+                ciphertext=b"stats-must-not-decrypt",
+                key_version=1,
+                last4="TEST",
+                verified_at=datetime.now(UTC),
+                config=config,
+                active=True,
+            )
+        )
+        row = price_row("claude-opus-5-5", PRICES_SINCE)
+        row.model = f"{provider}:test-model"
+        db.add(row)
+    await db.commit()
+    for member, provider in ((own, "gemini"), (shared, "openai")):
+        response = await member.client.get("/api/ai/usage")
+        assert response.status_code == 200
+        result = response.json()
+        assert result["settings"]["analysis_model"] == f"{provider}:test-model"
+        assert result["settings"]["news_enabled"] is False
+        assert result["settings"]["postmortem_batch"] is False
+        assert result["settings"]["news_prompt_cache"] is False
+        assert "postmortem_batch" not in {item["kind"] for item in result["savings"]}
 
 
 @dataclass

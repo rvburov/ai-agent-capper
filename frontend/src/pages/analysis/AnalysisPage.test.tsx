@@ -131,7 +131,7 @@ describe('Анализ готов: итог и экспресс', () => {
     await user.click(screen.getByRole('button', { name: 'Показать шаги' }));
     const steps = screen.getByRole('list', { name: 'Шаги анализа' });
     expect(within(steps).getAllByRole('listitem')).toHaveLength(9);
-    expect(within(steps).getByText('Claude: Синнер — Руне')).toBeInTheDocument();
+    expect(within(steps).getByText('ИИ: Синнер — Руне')).toBeInTheDocument();
   });
 
   it('«Сохранить ставку»: кэф при ставке, один client_ref на окно, повтор после сбоя', async () => {
@@ -365,10 +365,10 @@ describe('Анализ готов: итог и экспресс', () => {
       'Готов с предупреждением. Новости не получены: Синнер — Руне, Джокович — Рублев — анализ шел без них. Перед ставкой проверьте новости игрока сами.',
     );
     expect(screen.queryByText(/поправил их по свежим новостям/)).not.toBeInTheDocument();
-    expect(screen.getByText(/Claude поправил их по досье и тем новостям, что удалось получить/)).toBeInTheDocument();
+    expect(screen.getByText(/ИИ поправил их по досье и тем новостям, что удалось получить/)).toBeInTheDocument();
   });
 
-  it('повтор оценки Claude: строка шага и заметка — разные, а не одна фраза дважды', async () => {
+  it('повтор оценки ИИ: строка шага и заметка — разные, а не одна фраза дважды', async () => {
     const user = userEvent.setup();
     const done = analysisDone();
     done.steps = done.steps.map((step) =>
@@ -380,8 +380,8 @@ describe('Анализ готов: итог и экспресс', () => {
     renderAnalysis(1);
     await user.click(await screen.findByRole('button', { name: 'Показать шаги' }));
     const steps = screen.getByRole('list', { name: 'Шаги анализа' });
-    const reused = within(steps).getByText('Claude: Джокович — Рублев').closest('li')!;
-    expect(within(reused).getAllByText(/^Оценка Claude из анализа .*, без новых затрат$/)).toHaveLength(1);
+    const reused = within(steps).getByText('ИИ: Джокович — Рублев').closest('li')!;
+    expect(within(reused).getAllByText(/^Оценка ИИ из анализа .*, без новых затрат$/)).toHaveLength(1);
     expect(within(reused).getByText('Досье матча не изменилось — валуй пересчитан по вашим кэфам')).toBeInTheDocument();
   });
 
@@ -601,8 +601,8 @@ describe('Анализ остановлен', () => {
     );
     renderAnalysis(1);
     const banner = await screen.findByRole('alert');
-    expect(banner).toHaveTextContent('Анализ остановлен на шаге 7 из 9 «Claude: Синнер — Руне».');
-    expect(banner).toHaveTextContent('Claude сейчас перегружен');
+    expect(banner).toHaveTextContent('Анализ остановлен на шаге 7 из 9 «ИИ: Синнер — Руне».');
+    expect(banner).toHaveTextContent('ИИ сейчас перегружен');
     expect(screen.getByText('Шаг 7 не выполнен')).toBeInTheDocument();
 
     await user.click(within(banner).getByRole('button', { name: 'Перезапустить с этого шага' }));
@@ -714,7 +714,7 @@ describe('Анализ остановлен', () => {
       });
       renderAnalysis(1);
       const banner = await screen.findByRole('alert');
-      expect(banner.textContent?.replace(/\s/g, ' ')).toContain('Следующий вызов Claude может стоить до $0,16, а вместе с уже потраченными $0,06 это больше потолка $1 на один анализ');
+      expect(banner.textContent?.replace(/\s/g, ' ')).toContain('Следующий вызов API может стоить до $0,16, а вместе с уже потраченными $0,06 это больше потолка $1 на один анализ');
       expect(within(banner).getByRole('button', { name: 'Перезапустить с этого шага' })).toBeDisabled();
       restart = { allowed: true, reason_code: null, reason_params: {}, retry_at: null };
       await act(() => vi.advanceTimersByTimeAsync(31_000));

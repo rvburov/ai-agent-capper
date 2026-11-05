@@ -47,7 +47,7 @@ EVENTS = 6
 def fake(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeClaude]:
     monkeypatch.setattr(smoke_eval, "POLL_SECONDS", 0.0)
     # Матчи мира тестов — до даты среза знаний Opus 5.5: в этих тестах срез раньше их
-    monkeypatch.setattr(smoke_eval, "SAFE_SINCE", {})
+    monkeypatch.setattr(smoke_eval, "SAFE_SINCE", {"claude-opus-5-5": date(2000, 1, 1)})
     monkeypatch.setattr(smoke_eval, "DEFAULT_SAFE_SINCE", date(2000, 1, 1))
     yield from install(FakeClaude())
 
@@ -70,6 +70,11 @@ def _args(*extra: str) -> list[str]:
 
 
 # --- расчеты без сети ---
+
+
+def test_unknown_provider_cutoff_cannot_claim_holdout() -> None:
+    assert smoke_eval.split_for(date(2026, 11, 1), "openai:gpt-5.5") == "train"
+    assert smoke_eval.split_for(date(2026, 11, 1), "claude-opus-5-5") == "test"
 
 
 def _row(outcome: str, y: int, p_claude: float, p_base: float) -> dict[str, Any]:

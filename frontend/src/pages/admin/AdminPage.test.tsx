@@ -130,7 +130,7 @@ describe('Администрирование: участники', () => {
     const headers = within(table).getAllByRole('columnheader').map((th) => th.textContent);
     expect(headers.slice(0, 5)).toEqual([
       'Участник · роль и статус',
-      'Ключ Claude',
+      'Ключ ИИ',
       expect.stringMatching(/^Расход ИИ за /),
       'Анализы',
       'Вход и 2FA',
@@ -144,7 +144,7 @@ describe('Администрирование: участники', () => {
     const dmitry = within(table).getByText('Дмитрий Шульц').closest('tr')!;
     expect(within(dmitry).getByText('Свой ключ')).toBeInTheDocument();
     // как в макете: последние символы ключа и расход на своем счете — из лимитов участников
-    expect(await within(dmitry).findByText('sk-ant-…7Qx2')).toBeInTheDocument();
+    expect(await within(dmitry).findByText('····7Qx2')).toBeInTheDocument();
     expect(within(dmitry).getByText('$3,40', { selector: 'b' }).parentElement).toHaveTextContent('$3,40 · свой счет');
     expect(within(dmitry).getByText('вне бюджета')).toBeInTheDocument();
     expect(within(table).getByText('Заблокирован')).toBeInTheDocument();

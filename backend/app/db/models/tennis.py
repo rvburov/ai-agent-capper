@@ -377,7 +377,7 @@ class MatchAssessment(CreatedAtMixin, Base):
     dossier_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("dossiers.id", ondelete="CASCADE")
     )
-    model: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(160))
     effort: Mapped[str] = mapped_column(String(16))
     prompt_version: Mapped[str] = mapped_column(String(64))
     schema_version: Mapped[str] = mapped_column(String(32))

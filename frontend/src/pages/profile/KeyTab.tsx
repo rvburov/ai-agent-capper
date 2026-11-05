@@ -2,19 +2,18 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
-import { errorMessage } from '../../api/errors';
 import type { Me } from '../../api/hooks/useMe';
 import { paths } from '../../app/paths';
-import { Callout, Card, Chip, Icon, Skeleton, useToast } from '../../components';
+import { Callout, Card, Chip, Icon, Skeleton } from '../../components';
 import { formatLimitUsd } from '../../features/admin/limits';
 import type { AiBudget, AiMode } from '../../features/ai/types';
 import { useAiBudget } from '../../features/ai/useAiBudget';
-import { useSetAiMode } from '../../features/ai/useOwnKey';
+import { LazyProvidersCard } from '../../features/ai/LazyProvidersCard';
 import { cx } from '../../lib/cx';
-import { KeyGuideCard, KeyStorageCard } from './KeyGuide';
+import { KeyStorageCard } from './KeyGuide';
 import { AdminOwnerCard, MemberLimitCard } from './KeyLimitCards';
 import { LoadError } from './LoadError';
-import { OwnKeyCard, OwnSetupCard, ReturnCard } from './OwnKeyCards';
+import { OwnCapForm, ReturnCard } from './OwnKeyCards';
 
 /** Какую карточку режима выбрали на экране. base — режим в тот момент: сменился режим — выбор забыт. */
 interface Choice {
@@ -25,7 +24,7 @@ interface Choice {
 /** Есть что проверить во вкладке (точка у вкладки, как tabAttention в макете). */
 export function keyNeedsAttention(budget: AiBudget | undefined, admin: boolean): boolean {
   if (!budget) return false;
-  if (budget.mode === 'own') return !budget.own_key;
+  if (budget.mode === 'own') return !budget.has_key;
   if (admin || budget.monthly_usd === null) return false;
   // доля лимита — с сервера (limit_share)
   return budget.paused || (budget.limit_share !== null && budget.limit_share * 100 >= budget.alert_pct);
@@ -38,12 +37,8 @@ export function keyNeedsAttention(budget: AiBudget | undefined, admin: boolean):
  */
 export function KeyTab({ me }: { me: Me }) {
   const { t } = useTranslation();
-  const toast = useToast();
   const budget = useAiBudget();
-  const setMode = useSetAiMode();
   const [choice, setChoice] = useState<Choice | null>(null);
-  const [replacing, setReplacing] = useState(false);
-  const [focusRequest, setFocusRequest] = useState(0);
   const admin = me.role === 'admin';
 
   if (budget.isPending) {
@@ -64,51 +59,28 @@ export function KeyTab({ me }: { me: Me }) {
   const data = budget.data;
   const mode = data.mode;
   const view = choice && choice.base === mode ? choice.view : mode;
-  const ownKey = data.own_key;
-  const showOwnCard = mode === 'own' && ownKey !== null && !replacing;
-
   function choose(next: AiMode) {
-    setReplacing(false);
-    // На свой ключ — сразу, если ключ уже сохранен и проверен (Р12); иначе — форма ключа
-    const ready = ownKey !== null && ownKey.verified_at !== null && !ownKey.last_error;
-    if (next === 'own' && mode === 'shared' && ready && !admin) {
-      setMode.mutate('own', {
-        onSuccess: () => toast.show(t('profile.key.own.switched'), { icon: 'key' }),
-        onError: (error) => toast.show(errorMessage(error), { icon: 'alert' }),
-      });
-    }
     setChoice({ base: mode, view: next });
-  }
-
-  // «К полю ключа» из инструкции: карточка своего ключа, а если ключ уже есть — его замена
-  function gotoKeyInput() {
-    setChoice({ base: mode, view: 'own' });
-    if (mode === 'own' && ownKey) setReplacing(true);
-    setFocusRequest((n) => n + 1);
   }
 
   let main: ReactNode;
   if (view === 'shared') {
-    if (mode === 'shared') main = admin ? <AdminOwnerCard budget={data} /> : <MemberLimitCard budget={data} />;
+    if (mode === 'shared')
+      main = admin ? <AdminOwnerCard budget={data} /> : <MemberLimitCard budget={data} />;
     else main = <ReturnCard budget={data} admin={admin} />;
-  } else if (showOwnCard) {
-    main = <OwnKeyCard budget={data} onReplace={gotoKeyInput} />;
   } else {
     main = (
-      <OwnSetupCard
-        budget={data}
-        replacing={replacing && mode === 'own' && ownKey !== null}
-        focusRequest={focusRequest}
-        onCancel={() => setReplacing(false)}
-        onSaved={() => {
-          setReplacing(false);
-          setChoice(null);
-        }}
-      />
+      <>
+        <LazyProvidersCard scope="own" canEditPrices={admin} />
+        {mode === 'own' && (
+          <Card>
+            <OwnCapForm budget={data} />
+          </Card>
+        )}
+      </>
     );
   }
 
-  const needKey = view === 'own' && !showOwnCard;
   return (
     <>
       {admin && (
@@ -127,7 +99,9 @@ export function KeyTab({ me }: { me: Me }) {
       <div className="grid">
         <div className="col-7 profile-col">{main}</div>
         <div className="col-5 profile-col">
-          <KeyGuideCard budget={data} needKey={needKey} onGotoInput={gotoKeyInput} />
+          <Card title={t('providers.guideTitle')}>
+            <p className="small soft">{t('providers.guideText')}</p>
+          </Card>
           <KeyStorageCard />
         </div>
       </div>

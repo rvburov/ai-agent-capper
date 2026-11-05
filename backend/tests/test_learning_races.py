@@ -126,7 +126,7 @@ async def _quick_world(
     await set_admin_key(db)
     await seed_prices(db)
     since = datetime.now(UTC).date() - timedelta(days=400)
-    monkeypatch.setattr(smoke_eval, "SAFE_SINCE", {})
+    monkeypatch.setattr(smoke_eval, "SAFE_SINCE", {"claude-opus-5-5": since})
     monkeypatch.setattr(smoke_eval, "DEFAULT_SAFE_SINCE", since)
     lessons = []
     for index, scope in enumerate(QUICK_SCOPES[:count], start=1):

@@ -299,7 +299,7 @@ describe('«Уроки» у администратора: быстрая про�
     expect(within(dialog).getByText('≈ $0,61')).toBeInTheDocument();
     expect(within(dialog).getByText('$4,40 — 40 запросов')).toBeInTheDocument();
     expect(within(dialog).getByText('2 из 15')).toBeInTheDocument();
-    expect(within(dialog).getByText(/^Быстрая проверка: 40 матчей набора с уроком, Opus 5\.5 через Batch; ответы без урока — готовые из прошлых проверок \(40\)/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^Быстрая проверка: 40 матчей набора с уроком, Opus 5\.5 в фоновой очереди; ответы без урока — готовые из прошлых проверок \(40\)/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Запустить проверку · ≈ $0,61' }));
     // после отказа — свежая цена и остаток: запуск недоступен, причина словами — одна плашка
     // (ошибка сервера повторяла бы ее)
@@ -335,7 +335,7 @@ describe('«Уроки» у администратора: быстрая про�
     await user.click(within(await screen.findByRole('article', { name: 'Урок L-002' })).getByRole('button', { name: 'Использовать в анализе' }));
     const dialog = screen.getByRole('dialog', { name: 'Урок L-002 в анализ' });
     await user.click(await within(dialog).findByRole('button', { name: 'Запустить проверку · ≈ $0,61' }));
-    expect(await within(dialog).findByText('Пакет отправлен: 40 запросов, ждем ответ Batch…')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Задание отправлено: 40 запросов, ждем ответы очереди…')).toBeInTheDocument();
     expect(within(dialog).queryByText('Быстрая проверка этого урока уже идет.')).toBeNull();
     expect(within(dialog).queryByRole('alert')).toBeNull();
     // ход — опросом урока: пакет собран, итог в окне
@@ -370,7 +370,7 @@ describe('«Уроки» у администратора: быстрая про�
     });
     await user.click(within(await screen.findByRole('article', { name: 'Урок L-002' })).getByRole('button', { name: 'Использовать в анализе' }));
     const dialog = screen.getByRole('dialog');
-    expect(await within(dialog).findByText('Пакет не ушел в Claude — деньги не потрачены.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Запросы не ушли к провайдеру — расходы на вызовы не возникли.')).toBeInTheDocument();
     expect(await within(dialog).findByRole('button', { name: 'Запустить снова · ≈ $0,61' })).toBeEnabled();
   });
 
@@ -417,7 +417,7 @@ describe('«Уроки» у администратора: быстрая про�
     const dialog = screen.getByRole('dialog', { name: 'Урок L-002 в анализ' });
     await user.click(await within(dialog).findByRole('button', { name: 'Запустить проверку · ≈ $0,61' }));
     // ход: пакет отправлен, ждем ответ
-    expect(await within(dialog).findByText('Пакет отправлен: 40 запросов, ждем ответ Batch…')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Задание отправлено: 40 запросов, ждем ответы очереди…')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Закрыть, ждать итога' })).toBeInTheDocument();
     // пакет собран — следующий опрос урока показывает итог
     current = { ...READY, quick: lessonQuick({ finished_at: '2026-10-15T10:15:00Z' }) };

@@ -253,7 +253,7 @@ describe('Ставки: разбор ИИ', () => {
     // вердикт по CLV — строкой внутри, его считает код
     expect(within(detail).getByText('По CLV, без ИИ:')).toBeInTheDocument();
     expect(within(detail).getByText('Без закрытия')).toBeInTheDocument();
-    expect(within(detail).getByText(/^Sonnet 5\.5 · Batch · ≈ \$0,01 за матч · 12 окт, \d\d:20 · один разбор на матч, общий для всех/)).toBeInTheDocument();
+    expect(within(detail).getByText(/^Sonnet 5\.5 · фоновый разбор · ≈ \$0,01 за матч · 12 окт, \d\d:20 · один разбор на матч, общий для всех/)).toBeInTheDocument();
   });
 
   it('гипотеза: общих случаев меньше порога — «меньше 5», свои отдельно (Р14)', async () => {
@@ -308,7 +308,7 @@ describe('Ставки: разбор ИИ', () => {
       },
     });
     const first = await detailOf(9);
-    expect(await within(first).findByText(/^Разбор готовится: запрос в пакете Batch, разбор появится в течение нескольких часов, иногда до суток/)).toBeInTheDocument();
+    expect(await within(first).findByText(/^Разбор готовится в фоновой очереди/)).toBeInTheDocument();
     expect(within(first).getByText('По CLV, без ИИ:')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Детали ставки №10' }));
     expect(await within(await detailOf(10)).findByText(/^Разбор готовится/)).toBeInTheDocument();
@@ -393,7 +393,7 @@ describe('Ставки: разбор ИИ', () => {
       await user.click(within(group).getByRole('button', { name: 'Выиграл' }));
     }
     await user.click(within(dialog).getByRole('button', { name: 'Сохранить результат' }));
-    expect(await screen.findByText(/Разбор ИИ появится в течение нескольких часов \(Sonnet 5\.5 через Batch, ≈ \$0,01 за матч\) — в деталях ставки\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Фоновый разбор ИИ появится в деталях ставки после обработки очереди\./)).toBeInTheDocument();
   });
 });
 

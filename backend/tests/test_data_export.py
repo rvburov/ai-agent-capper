@@ -14,9 +14,12 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.security import crypto
 from app.core.security.tokens import hash_token, new_token
 from app.db.models import (
     AgentRun,
+    AiConnection,
+    Analysis,
     BetLeg,
     Bookmaker,
     LoginEvent,
@@ -42,6 +45,8 @@ from tests.support import DEFAULT_PASSWORD, ClientFactory, LoginFn, MadeUser, Us
 async def _fill(db: AsyncSession, maker: BetMaker, made: MadeUser, tag: str) -> dict[str, Any]:
     """Данные участника с меткой tag в названиях; возвращает значения секретов."""
     bet = await maker.bet(made, [LegSpec(), LegSpec()], bookmaker=f"Book-{tag}", stake="123.45")
+    assert bet.analysis_id is not None
+    (await db.get_one(Analysis, bet.analysis_id)).provider = "openai"
     db.add(Bookmaker(user_id=made.id, name=f"Book-{tag}", created_at=utcnow()))
     db.add(PlayLimit(user_id=made.id, bets_per_day=4, stake_per_day=Decimal("900"), currency="RUB"))
     db.add(NotificationPref(user_id=made.id, kind="bet_settled", on_site=False))
@@ -50,12 +55,43 @@ async def _fill(db: AsyncSession, maker: BetMaker, made: MadeUser, tag: str) -> 
             user_id=made.id,
             key_source="admin",
             kind="parse",
-            model="claude-haiku-5-5",
+            model="openai:gpt-5.5",
             input_tokens=111,
             output_tokens=22,
             cost_usd=Decimal("0.0042"),
+            provider="openai",
         )
     )
+    provider_keys: list[str] = []
+    provider_ciphertexts: list[bytes] = []
+    for provider, active in (("openai", True), ("kimi", False)):
+        key = f"synthetic-provider-secret-{tag}-{provider}"
+        # Для экспорта важен запрет выдачи секрета в любом представлении, не его проверка API.
+        ciphertext, key_version = crypto.encrypt_str(
+            key, crypto.aad_for("ai_connections.key", f"own:{made.id}:{provider}")
+        )
+        provider_keys.append(key)
+        provider_ciphertexts.append(ciphertext)
+        db.add(
+            AiConnection(
+                scope="own",
+                user_id=made.id,
+                provider=provider,
+                ciphertext=ciphertext,
+                key_version=key_version,
+                last4="Xq1Z",
+                verified_at=utcnow(),
+                active=active,
+                config={
+                    "parse_model": f"{tag}-{provider}-model",
+                    "news_model": f"{tag}-{provider}-model",
+                    "analysis_model": f"{tag}-{provider}-model",
+                    "postmortem_model": f"{tag}-{provider}-model",
+                    "news_enabled": False,
+                    "prices": [{"model": f"{tag}-{provider}-model", "input": 1, "output": 2}],
+                },
+            )
+        )
     db.add(
         LoginEvent(
             user_id=made.id, ip="10.9.9.9", user_agent=f"UA-{tag}", result="ok", method="password"
@@ -104,6 +140,8 @@ async def _fill(db: AsyncSession, maker: BetMaker, made: MadeUser, tag: str) -> 
         "device_hash": hash_token(device_token),
         "codes": codes,
         "code_hashes": code_hashes,
+        "provider_keys": provider_keys,
+        "provider_ciphertexts": provider_ciphertexts,
     }
 
 
@@ -123,11 +161,23 @@ def _assert_no_secrets(raw: bytes, secrets: dict[str, Any], session_hashes: list
         *secrets["codes"],
         *secrets["code_hashes"],
         *session_hashes,
+        *secrets["provider_keys"],
+        "Xq1Z",
     ]
     for value in values:
         assert value and value not in text, value
     assert secrets["totp_enc"] not in raw
-    for word in ("password_hash", "totp_secret", "ciphertext", "last4", "id_hash", "token_hash"):
+    for ciphertext in secrets["provider_ciphertexts"]:
+        assert ciphertext not in raw and ciphertext.hex() not in text
+    for word in (
+        "password_hash",
+        "totp_secret",
+        "ciphertext",
+        "last4",
+        "key_version",
+        "id_hash",
+        "token_hash",
+    ):
         assert word not in text, word
 
 
@@ -139,6 +189,26 @@ async def _world(
     other = await make_user(email="stranger@example.com")
     mine = await _fill(db, maker, member.user, "mine")
     theirs = await _fill(db, maker, other, "theirs")
+    db.add(
+        AiConnection(
+            scope="admin",
+            provider="deepseek",
+            ciphertext=b"synthetic-private-shared-secret",
+            key_version=1,
+            last4="ADM1",
+            verified_at=utcnow(),
+            active=True,
+            config={
+                "parse_model": "shared-private-model",
+                "news_model": "shared-private-model",
+                "analysis_model": "shared-private-model",
+                "postmortem_model": "shared-private-model",
+                "news_enabled": False,
+                "prices": [{"model": "shared-private-model", "input": 1, "output": 2}],
+            },
+        )
+    )
+    await db.commit()
     return member, mine, theirs
 
 
@@ -173,6 +243,21 @@ async def test_json_export_is_own_and_without_secrets(
     assert tables["play_limits"][0]["stake_per_day"] == "900.00"
     assert [row["kind"] for row in tables["notification_prefs"]] == ["bet_settled"]
     assert tables["ai_runs"][0]["input_tokens"] == 111
+    assert tables["ai_runs"][0]["provider"] == "openai"
+    assert tables["ai_runs"][0]["model"] == "openai:gpt-5.5"
+    assert tables["analyses"][0]["provider"] == "openai"
+    connections = tables["ai_connections"]
+    assert [row["provider"] for row in connections] == ["kimi", "openai"]
+    for row in connections:
+        assert set(row) == {
+            "provider",
+            "active",
+            "verified_at",
+            "config",
+            "created_at",
+            "updated_at",
+        }
+        assert row["config"]["parse_model"] == f"mine-{row['provider']}-model"
     assert "Device-mine" in tables["notifications"][0]["body"]
     assert tables["login_events"][0]["user_agent"] == "UA-mine"
     assert tables["trusted_devices"][0]["device_label"] == "Phone-mine"
@@ -191,6 +276,11 @@ async def test_json_export_is_own_and_without_secrets(
         "Phone-theirs",
         "Summary-theirs",
         "Why-theirs",
+        "theirs-openai-model",
+        "theirs-kimi-model",
+        "shared-private-model",
+        "synthetic-private-shared-secret",
+        "ADM1",
     ):
         assert foreign not in text
     assert str(theirs["bet_id"]) not in {str(bet["id"]) for bet in tables["bets"]}
@@ -215,6 +305,7 @@ async def test_csv_zip_export(
         "bank_ledger.csv",
         "ai_runs.csv",
         "login_events.csv",
+        "ai_connections.csv",
     } <= set(names)
     contents = b"".join(archive.read(name) for name in names)
     bets = archive.read("bets.csv").decode("utf-8-sig").splitlines()
@@ -227,6 +318,9 @@ async def test_csv_zip_export(
     assert len(lessons) == 1
     text = contents.decode("utf-8")
     assert "stranger@example.com" not in text and "Book-theirs" not in text
+    connections = _csv_table(archive, "ai_connections.csv")
+    assert [row["provider"] for row in connections] == ["kimi", "openai"]
+    assert "theirs-openai-model" not in text and "shared-private-model" not in text
     _assert_no_secrets(contents, mine, await _session_hashes(db, member.id))
     _assert_no_secrets(contents, theirs, [])
 

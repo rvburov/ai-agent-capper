@@ -25,11 +25,14 @@ async function closeBell(page: Page) {
 /** Участник переходит на свой ключ и просит администратора вернуть его на ключ администратора. */
 async function askToReturn(page: Page) {
   await page.goto('/profile/key');
-  const group = page.getByRole('radiogroup', { name: 'Чей ключ Claude использовать' });
+  const group = page.getByRole('radiogroup', { name: 'Чей ключ API использовать' });
   await group.locator('label', { has: page.getByRole('radio', { name: /^Свой ключ/ }) }).click();
-  await page.getByRole('textbox', { name: 'Ваш ключ' }).fill(`sk-ant-e2e-${randomBytes(12).toString('hex')}`);
-  await page.getByRole('button', { name: 'Проверить и сохранить' }).click();
-  await expect(toast(page, 'Ключ проверен и сохранен. Анализы теперь идут с вашего счета')).toBeVisible();
+  const own = page.locator('#profile-key-own');
+  await own.getByRole('textbox', { name: 'Ключ API', exact: true }).fill(`sk-ant-e2e-${randomBytes(12).toString('hex')}`);
+  await own.getByRole('button', { name: 'Проверить и сохранить' }).click();
+  await expect(toast(page, 'Подключение проверено и сохранено. Активный провайдер не изменен.')).toBeVisible();
+  await own.getByRole('button', { name: 'Использовать для новых анализов' }).click();
+  await expect(toast(page, 'Подключение выбрано для новых анализов.')).toBeVisible();
   await group.locator('label', { has: page.getByRole('radio', { name: /^Ключ администратора/ }) }).click();
   await page.getByRole('button', { name: 'Попросить администратора вернуть ключ' }).click();
   await expect(toast(page, 'Просьба отправлена администратору')).toBeVisible();

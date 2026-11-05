@@ -103,7 +103,7 @@ describe('useAnalysisEvents', () => {
     expect(hook.result.current).toEqual({ stream: 'closed', poll: true });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: analysisKeys.one(1) });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: analysisKeys.list });
-    // расход анализа виден и во вкладке «Ключ Claude», и в блоке лимита
+    // расход анализа виден и во вкладке «Ключ ИИ», и в блоке лимита
     expect(invalidate).toHaveBeenCalledWith({ queryKey: aiKeys.all });
     // поздний обрыв после конца ничего не меняет
     act(() => source().fail(FakeSource.CONNECTING));

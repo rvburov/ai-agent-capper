@@ -56,6 +56,8 @@ from app.agent.calls import CallSpec, StepHooks, assistant_turn, call, create, e
 from app.agent.config import AgentConfig
 from app.agent.errors import ClaudeStepError
 from app.agent.prompts import NEWS_PROMPT, NEWS_REQUEST, NEWS_RETRY, load_prompt
+from app.agent.provider_search import news_call_budget
+from app.agent.providers import PROVIDERS
 from app.agent.runs import Usage
 from app.agent.schemas import NEWS_SCHEMA_VERSION, NewsItem, NewsReport, news_schema
 
@@ -335,6 +337,8 @@ async def fetch_news(
 ) -> NewsOutcome:
     """Новости игроков матча одним разговором. Сбой вызова — ClaudeStepError (учет
     записан); модель не вызвала record_news и после просьбы — ai.bad_output."""
+    if not PROVIDERS[config.provider].supports_news:
+        raise ClaudeStepError("provider.news_budget_unsupported")
     prompt = load_prompt(*NEWS_PROMPT)
     since = today - timedelta(days=config.news_lookback_days)
     user_text = load_prompt(*NEWS_REQUEST).format(
@@ -369,15 +373,21 @@ async def fetch_news(
         base = estimate_tokens(prompt.text, user_text)
         if previous is not None:
             base = previous.prompt_tokens + previous.output_tokens + base
+        reserve_input, reserve_output, reserve_searches = news_call_budget(
+            config.provider,
+            input_tokens=base + config.estimate_news_input_tokens,
+            max_tokens=config.news_max_tokens,
+            searches=max_uses,
+        )
         spec = CallSpec(
             kind=KIND,
             model=config.news_model,
             effort=config.news_effort,
             prompt_version=prompt.version_id,
             schema_version=NEWS_SCHEMA_VERSION,
-            input_tokens=base + config.estimate_news_input_tokens,
-            max_tokens=config.news_max_tokens,
-            searches=max_uses,
+            input_tokens=reserve_input,
+            max_tokens=reserve_output,
+            searches=reserve_searches,
         )
         params: dict[str, Any] = {
             "model": config.news_model,

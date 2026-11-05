@@ -24,6 +24,7 @@ from pydantic import (
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.providers import ProviderId
 from app.core.errors import AppError
 from app.db.models import AppSettings
 from app.services.app_settings import SETTINGS_ROW_ID, get_app_settings
@@ -32,8 +33,17 @@ from app.services.audit import write_audit
 log = structlog.get_logger(__name__)
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
-# Идентификатор модели без даты: claude-opus-5-5
-ModelId = Annotated[str, StringConstraints(pattern=r"^claude-[a-z0-9-]{1,56}$")]
+# Префикс отделяет тарифы, кэш и историю разных API; прежние модели Claude не меняются.
+ModelId = Annotated[
+    str,
+    StringConstraints(
+        pattern=(
+            r"^(?:claude-[A-Za-z0-9._/-]{1,121}|"
+            r"(?:anthropic|openai|deepseek|kimi|qwen|gemini):"
+            r"[A-Za-z0-9][A-Za-z0-9._/-]{0,127})$"
+        )
+    ),
+]
 
 
 def _normalize_domain(value: Any) -> Any:
@@ -70,6 +80,7 @@ class AgentConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    provider: ProviderId = "anthropic"
     # Разбор введенного текста
     parse_model: ModelId = "claude-haiku-5-5"
     parse_effort: Effort = "low"
@@ -178,15 +189,29 @@ class AgentConfig(BaseModel):
 
 
 DEFAULT_CONFIG = AgentConfig()
-SETTING_NAMES = tuple(AgentConfig.model_fields)
+SETTING_NAMES = tuple(name for name in AgentConfig.model_fields if name != "provider")
+_MODEL_SETTINGS = frozenset(name for name in SETTING_NAMES if name.endswith("_model"))
+
+
+def _qualified_model(name: str, value: Any) -> bool:
+    return name in _MODEL_SETTINGS and isinstance(value, str) and ":" in value
 
 
 def config_from_overrides(raw: Mapping[str, Any]) -> AgentConfig:
     """Настройки из app_settings.agent_config поверх значений по умолчанию.
     Неизвестные имена и неверные значения пропускаются: анализ идет на значениях по
     умолчанию, а в лог пишется, что пропущено."""
-    known = {name: value for name, value in raw.items() if name in AgentConfig.model_fields}
-    unknown = sorted(set(raw) - set(known))
+    known = {
+        name: value
+        for name, value in raw.items()
+        if name in SETTING_NAMES and not _qualified_model(name, value)
+    }
+    runtime = sorted(
+        name for name, value in raw.items() if name == "provider" or _qualified_model(name, value)
+    )
+    if runtime:
+        log.warning("agent_config.runtime_skipped", names=runtime)
+    unknown = sorted(set(raw) - set(known) - set(runtime))
     if unknown:
         log.warning("agent_config.unknown_skipped", names=unknown)
     while True:
@@ -205,18 +230,59 @@ def default_per_analysis(settings: AppSettings) -> Decimal:
     return config_from_overrides(settings.agent_config or {}).default_per_analysis_usd
 
 
-async def load_agent_config(db: AsyncSession) -> AgentConfig:
-    """Действующие настройки агента."""
+async def load_agent_config(
+    db: AsyncSession,
+    *,
+    key_source: str = "admin",
+    user_id: int | None = None,
+    provider: ProviderId | None = None,
+) -> AgentConfig:
+    """Общие настройки и модели активного подключения того, кто оплачивает вызов.
+
+    Старые ключи Claude используют прежние настройки без изменения имен моделей.
+    Подключение читается без расшифровки: проверка ключа остается перед самим вызовом.
+    """
+    # Импорт здесь разрывает цикл: старое подключение собирается из raw-настроек агента.
+    from app.services.provider_connections import active_connection, get_connection_config
+
     row = await get_app_settings(db)
-    return config_from_overrides(row.agent_config or {})
+    config = config_from_overrides(row.agent_config or {})
+    connection = await active_connection(
+        db, key_source=key_source, user_id=user_id or 0, provider=provider
+    )
+    if connection is None:
+        if provider not in (None, "anthropic"):
+            raise AppError(409, "ai.no_own_key" if key_source == "own" else "ai.no_admin_key")
+        return config
+    selected_provider, selected = await get_connection_config(
+        db, key_source=key_source, user_id=user_id or 0, provider=provider
+    )
+
+    def model_id(model: str) -> str:
+        return model if selected_provider == "anthropic" else f"{selected_provider}:{model}"
+
+    overrides = config.model_dump()
+    overrides.update(
+        provider=selected_provider,
+        parse_model=model_id(selected.parse_model),
+        news_model=model_id(selected.news_model),
+        analysis_model=model_id(selected.analysis_model),
+        postmortem_model=model_id(selected.postmortem_model or selected.analysis_model),
+        news_enabled=selected.news_enabled,
+    )
+    if selected_provider != "anthropic":
+        overrides["eval_alt_model"] = model_id(selected.analysis_model)
+    return AgentConfig.model_validate(overrides)
 
 
 def parse_setting(name: str, raw: str) -> Any:
     """Значение из командной строки: список — через запятую, остальное проверит
     AgentConfig при сохранении (числа и true/false из строки он понимает сам)."""
     field = AgentConfig.model_fields.get(name)
-    if field is None:
+    if field is None or name not in SETTING_NAMES:
         raise AppError(400, "agent_config.unknown", name=name)
+    if _qualified_model(name, raw):
+        raise AppError(400, "agent_config.invalid", name=name)
     if get_origin(field.annotation) is tuple:
         return [part.strip() for part in raw.split(",") if part.strip()]
     return raw
@@ -246,9 +312,16 @@ async def save_agent_config(
     if row is None:
         raise AppError(500, "admin.settings_missing")
     for name in (*changes, *reset):
-        if name not in AgentConfig.model_fields:
+        if name not in SETTING_NAMES:
             raise AppError(400, "agent_config.unknown", name=name)
-    stored = {k: v for k, v in (row.agent_config or {}).items() if k in AgentConfig.model_fields}
+    for name, value in changes.items():
+        if _qualified_model(name, value):
+            raise AppError(400, "agent_config.invalid", name=name)
+    stored = {
+        k: v
+        for k, v in (row.agent_config or {}).items()
+        if k in SETTING_NAMES and not _qualified_model(k, v)
+    }
     before = config_from_overrides(stored)
     overrides = {k: v for k, v in stored.items() if k not in reset}
     overrides.update(changes)

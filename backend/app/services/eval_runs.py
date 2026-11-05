@@ -62,6 +62,7 @@ from app.agent.client import client_for
 from app.agent.config import AgentConfig, load_agent_config
 from app.agent.errors import ClaudeStepError
 from app.agent.prompts import SystemPrompt, system_blocks
+from app.agent.providers import provider_id
 from app.agent.runs import price_for
 from app.agent.schemas import ASSESSMENT_SCHEMA_VERSION, assessment_schema
 from app.core.errors import AppError
@@ -414,6 +415,7 @@ async def start(
         "retry": [],
         "retried": False,
         "model": config.analysis_model,
+        "agent_config": config.model_dump(mode="json"),
         "effort": config.analysis_effort,
         "prompt_version": prompt.version_id,
         "schema_version": ASSESSMENT_SCHEMA_VERSION,
@@ -565,7 +567,20 @@ async def _send_chunk(
     db: AsyncSession, run: EvalRun, *, client_factory: ClientFactory | None
 ) -> str:
     metrics = dict(run.metrics or {})
-    config = await load_agent_config(db)
+    snapshot = metrics.get("agent_config")
+    if isinstance(snapshot, dict):
+        config = AgentConfig.model_validate(snapshot)
+    else:
+        model = str(metrics.get("model") or "")
+        provider = provider_id(model.split(":", 1)[0]) if ":" in model else "anthropic"
+        config = await load_agent_config(db, provider=provider)
+        config = config.model_copy(
+            update={
+                "analysis_model": model or config.analysis_model,
+                "analysis_effort": metrics.get("effort") or config.analysis_effort,
+                "eval_max_tokens": run.max_tokens or config.eval_max_tokens,
+            }
+        )
     chunk = int(metrics.get("chunk") or 0)
     chunks: list[list[int]] = [list(map(int, ids)) for ids in metrics.get("chunks") or []]
     if chunk >= len(chunks):
@@ -622,7 +637,7 @@ async def _send_chunk(
             return await _fail(db, run, "budget")
         return await _wait(db, run, "eval.budget")
     try:
-        key = await key_for(db, key_source="admin", user_id=0)
+        key = await key_for(db, key_source="admin", user_id=0, provider=config.provider)
     except ClaudeStepError as exc:
         return await _wait(db, run, exc.code)
     meta = batches.RunMeta(
@@ -839,7 +854,7 @@ async def send_cancel(
         await db.commit()
         return False
     batch_id = job.batch_id
-    key = await key_for(db, key_source="admin", user_id=0)
+    key = await key_for(db, key_source="admin", user_id=0, provider=batches.job_provider(job))
     await db.commit()
     client = (client_factory or _client)(key)
     # Пакета у Anthropic нет (BatchLost): сбор пометит его lost, прогон — failed

@@ -59,6 +59,8 @@ _BY_ERROR_TYPE = {
     "api_error": "ai.unavailable",
     "timeout_error": "ai.timeout",
     "invalid_request_error": "ai.bad_request",
+    # Внутренняя категория моста: HTTP 200, но тело ответа нельзя разобрать.
+    "invalid_response_error": "ai.bad_output",
 }
 # Нет денег на счете и лимит трат организации API присылает как 400 invalid_request_error;
 # отличить их от нашей ошибки запроса можно только по тексту (в журнал текст не пишется)
@@ -216,6 +218,23 @@ def stop_error(message: Message) -> ClaudeStepError | None:
     по окну контекста, поток закрылся до конца ответа. Проверяется первым, до разбора
     content."""
     request_id = getattr(message, "_request_id", None)
+    # Мост провайдера уже оплатил поиск, но следующий запрос не завершился. Usage
+    # сохраняется в Message, а внутренняя метка не содержит текст запроса или ключ.
+    provider_error = getattr(message, "provider_error", None)
+    if isinstance(provider_error, dict):
+        status, kind = provider_error.get("status"), provider_error.get("kind")
+        if (
+            isinstance(status, int)
+            and status >= 400
+            and isinstance(kind, str)
+            and kind in _BY_ERROR_TYPE
+        ):
+            return ClaudeStepError(
+                _BY_ERROR_TYPE[kind],
+                detail=f"{status}:{kind}",
+                request_id=request_id,
+                status=status,
+            )
     if message.stop_reason == "refusal":
         category = message.stop_details.category if message.stop_details else None
         return ClaudeStepError(

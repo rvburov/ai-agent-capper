@@ -50,7 +50,7 @@ afterEach(() => {
 describe('ИИ и расходы', () => {
   it('участник на ключе администратора: лимит, доля с сервера и «хватит на N анализов»', async () => {
     const { calls } = renderCosts();
-    expect(await screen.findByRole('heading', { level: 2, name: 'Расходы на Claude в октябре' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Расходы на API в октябре' })).toBeInTheDocument();
     const hero = screen.getByRole('region', { name: 'Ваш лимит на ключе администратора' });
     expect(within(hero).getByText('$1,93')).toBeInTheDocument();
     // доля лимита — limit_share с сервера (0,193), а не деление в браузере
@@ -61,12 +61,12 @@ describe('ИИ и расходы', () => {
     expect(calls.some((request) => path(request).startsWith('/api/admin/'))).toBe(false);
   });
 
-  it('остатка лимита не хватает на вызов Claude (reason_code с сервера) — «анализы остановлены», без «хватит на N»', async () => {
+  it('остатка лимита не хватает на вызов API (reason_code с сервера) — «анализы остановлены», без «хватит на N»', async () => {
     const blocked = aiBudget({ monthly_usd: 1, spent_usd: 0.88, left_usd: 0.12, limit_share: 0.88, reason_code: 'ai.monthly_limit', reason_params: { limit: '1,00' } });
     renderCosts({ api: { 'GET /api/ai/budget': () => json(blocked) } });
     const hero = await screen.findByRole('region', { name: 'Ваш лимит на ключе администратора' });
     expect(within(hero).getByText('88% лимита').closest('.chip')).toHaveClass('bad');
-    expect(within(hero).getByText(/Остатка лимита \(\$0,12\) не хватает на вызов Claude — анализы остановлены/)).toBeInTheDocument();
+    expect(within(hero).getByText(/Остатка лимита \(\$0,12\) не хватает на вызов ИИ — анализы остановлены/)).toBeInTheDocument();
     expect(within(hero).queryByText(/Остатка хватит/)).toBeNull();
   });
 
@@ -93,13 +93,13 @@ describe('ИИ и расходы', () => {
     // заглушки этапа 4 сняты
     expect(screen.queryByRole('heading', { name: 'Появится на этапе 5' })).toBeNull();
     const savings = screen.getByRole('heading', { name: 'Где экономим' }).closest('section')!;
-    expect(within(savings).getByText('Оценка матча на Sonnet 5.5')).toBeInTheDocument();
+    expect(within(savings).getByText('Другая модель оценки матча')).toBeInTheDocument();
     // пары версий с прогонами нет — «До и после» не показывается
     expect(screen.queryByRole('heading', { name: 'До и после' })).toBeNull();
     // разбор ставки — строка настроек агента
     const settings = screen.getByRole('heading', { name: 'Как настроено' }).closest('section')!;
     expect(within(settings).getByText('Разбор ставки')).toBeInTheDocument();
-    expect(within(settings).getByText(/Sonnet 5\.5 · effort low · Batch −50%/)).toBeInTheDocument();
+    expect(within(settings).getByText(/Sonnet 5\.5 · effort low · фоновая очередь/)).toBeInTheDocument();
   });
 
   it('этап 5: качество версии — лог-лосс на наборе; «Где экономим» и «До и после» — числа сервера', async () => {
@@ -153,10 +153,10 @@ describe('ИИ и расходы', () => {
     expect(row).toHaveTextContent('≈ 9,4 тыс.≈ 6,5 тыс.');
     // цена «до» и «после» — на одной основе сервера (price_source): прогоны на наборе
     expect(within(before).getByText('Цена оценки матча на наборе').closest('tr')).toHaveTextContent('$0,031$0,022');
-    expect(within(before).getByText(/цена и токены — по логам прогонов на наборе \(Batch со скидкой, без новостей\)/)).toBeInTheDocument();
+    expect(within(before).getByText(/цена и токены — по логам прогонов на наборе без новостей/)).toBeInTheDocument();
   });
 
-  it('«Оценка матча на Sonnet 5.5»: цена проверки и худший случай — model_check сервера; нет — словами', async () => {
+  it('«Другая модель оценки матча»: цена проверки и худший случай — model_check сервера; нет — словами', async () => {
     const check = (over: Record<string, unknown> = {}) => ({
       model: 'claude-sonnet-5-5', events: 250, set_frozen: true, estimate_usd: 6.75, estimate_source: 'settings' as const, worst_usd: 13.5, budget_left_usd: 18.16, ...over,
     });
@@ -164,13 +164,13 @@ describe('ИИ и расходы', () => {
     const savings = (await screen.findByRole('heading', { name: 'Где экономим' })).closest('section')!;
     expect(
       within(savings).getByText(
-        'Экономия: проверка ≈ $6,75 из бюджета проверок по ценам модели (250 событий набора, Batch), худший случай $13,50 · остаток бюджета $18,16',
+        'Экономия: проверка ≈ $6,75 из бюджета проверок по ценам модели (250 событий набора, фоновая очередь), худший случай $13,50 · остаток бюджета $18,16',
       ),
     ).toBeInTheDocument();
     first.unmount();
     const second = renderCosts({ api: { 'GET /api/ai/usage': () => json(aiUsageFull({ model_check: check({ estimate_source: 'live', estimate_usd: 3.1, set_frozen: false, events: 251 }) })) } });
     const live = (await screen.findByRole('heading', { name: 'Где экономим' })).closest('section')!;
-    expect(within(live).getByText(/^Экономия: проверка ≈ \$3,10 из бюджета проверок по прошлым прогонам \(251 событие, набор еще не заморожен, Batch\)/)).toBeInTheDocument();
+    expect(within(live).getByText(/^Экономия: проверка ≈ \$3,10 из бюджета проверок по прошлым прогонам \(251 событие, набор еще не заморожен, фоновая очередь\)/)).toBeInTheDocument();
     second.unmount();
     renderCosts({ api: { 'GET /api/ai/usage': () => json(aiUsageFull({ model_check: null })) } });
     const none = (await screen.findByRole('heading', { name: 'Где экономим' })).closest('section')!;
@@ -204,7 +204,7 @@ describe('ИИ и расходы', () => {
 
   it('журнал вызовов: строка — вызов с номером в анализе; окно — разбор цены и кто платит', async () => {
     const { user } = renderCosts();
-    const table = await screen.findByRole('table', { name: 'Вызовы Claude, сначала новые' });
+    const table = await screen.findByRole('table', { name: 'Вызовы API, сначала новые' });
     const row = within(table).getByText('вызов 3 в анализе').closest('tr')!;
     expect(row).toHaveTextContent('Оценка матча');
     expect(row).toHaveTextContent('$0,100');
@@ -261,7 +261,7 @@ describe('ИИ и расходы', () => {
   it('расхода еще нет: пустые расходы по дням, задачи и журнал', async () => {
     const empty = aiUsageOut({ totals: { ...aiUsageOut().totals, runs: 0, cost_usd: 0, cache_share: null }, kinds: [], avg_analysis_usd: null, admin_key_avg_usd: null, forecast_usd: 0, analyses_left: null });
     renderCosts({ api: { 'GET /api/ai/usage': () => json(empty), 'GET /api/ai/runs': () => json(aiRunsOut([])) } });
-    expect(await screen.findAllByText('В этом месяце вызовов Claude еще не было.')).toHaveLength(2);
+    expect(await screen.findAllByText('В этом месяце вызовов API еще не было.')).toHaveLength(2);
     expect(await screen.findByText('Вызовов в этом месяце нет.')).toBeInTheDocument();
     expect(screen.queryByText(/Остатка хватит/)).toBeNull();
     // графика нет — нет и «Как читать» под ним, темпа и прогноза
@@ -273,10 +273,10 @@ describe('ИИ и расходы', () => {
   it('свой ключ: расход с вашего счета, ключ по маске, без лимита администратора', async () => {
     const own = aiBudget({ mode: 'own', key_source: 'own', monthly_usd: null, left_usd: null, daily_analyses: null, limit_share: null, spent_usd: 4.2, own_cap_usd: 1.5, own_key: { last4: 'm9Tq', verified_at: '2026-10-05T10:00:00Z', last_error: null } });
     renderCosts({ api: { 'GET /api/ai/budget': () => json(own) } });
-    const hero = await screen.findByRole('region', { name: 'Свой ключ Claude' });
+    const hero = await screen.findByRole('region', { name: 'Свой ключ ИИ' });
     expect(within(hero).getByText('$4,20')).toBeInTheDocument();
     expect(within(hero).getByText('с вашего счета')).toBeInTheDocument();
-    expect(within(hero).getByText('sk-ant-…m9Tq')).toBeInTheDocument();
+    expect(within(hero).getByText('····m9Tq')).toBeInTheDocument();
     expect(within(hero).queryByText(/лимита/)).toBeNull();
   });
 
@@ -368,12 +368,12 @@ describe('ИИ и расходы', () => {
     expect(alert).toHaveTextContent('Расход не загрузился.');
     fail = false;
     await user.click(within(alert).getByRole('button', { name: 'Повторить' }));
-    expect(await screen.findByRole('heading', { level: 2, name: 'Расходы на Claude в октябре' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Расходы на API в октябре' })).toBeInTheDocument();
   });
 
   it('375 px: журнал — список кнопок, нажатие открывает разбор цены', async () => {
     const { user } = renderCosts({ width: 375 });
-    const list = await screen.findByRole('list', { name: 'Вызовы Claude, сначала новые' });
+    const list = await screen.findByRole('list', { name: 'Вызовы API, сначала новые' });
     const buttons = within(list).getAllByRole('button');
     expect(buttons).toHaveLength(2);
     expect(buttons[0]).toHaveTextContent('вызов 3 в анализе');

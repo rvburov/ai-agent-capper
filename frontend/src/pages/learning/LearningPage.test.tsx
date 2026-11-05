@@ -69,7 +69,7 @@ describe('Обучение модели: каркас и пустые состо
     const cycle = screen.getByRole('list', { name: 'Цикл обучения, 6 шагов' });
     expect(within(cycle).getAllByRole('listitem')).toHaveLength(6);
     expect(within(cycle).getByRole('heading', { name: /^Шаг 3\.\s?Разбор ставки$/ })).toBeInTheDocument();
-    expect(within(cycle).getByText('Sonnet 5.5 · Batch · ≈ $0,01')).toBeInTheDocument();
+    expect(within(cycle).getByText('Модель разбора · очередь · ≈ $0,01')).toBeInTheDocument();
     expect(await within(cycle).findByText(/^С 20 своих случаев/)).toBeInTheDocument();
     // пороги и цены — из настроек сервера
     expect(within(cycle).getByText('Быстрая проверка на 40 матчах (≈ $0,60) и решение. Раз в месяц — перепроверка')).toBeInTheDocument();
@@ -141,7 +141,7 @@ describe('Обучение модели: каркас и пустые состо
     });
     expect(await screen.findByText(/^Каждая рассчитанная ставка получает разбор ИИ/)).toBeInTheDocument();
     // пороги и цены не пришли — тексты без чисел
-    expect(screen.getByText('Sonnet 5.5 · Batch')).toBeInTheDocument();
+    expect(screen.getByText('Модель разбора · очередь')).toBeInTheDocument();
     expect(screen.getByText(/^С порога своих случаев/)).toBeInTheDocument();
   });
 
@@ -186,11 +186,11 @@ describe('Обучение модели: каркас и пустые состо
     expect(screen.getByRole('heading', { name: 'Эло по покрытиям + калибровка' })).toBeInTheDocument();
     expect(await screen.findByText(/^Версий модели еще нет: проверка по месяцам/)).toBeInTheDocument();
     // предел поправки — claude_max_shift стратегии (0,1)
-    expect(await screen.findByText(/предел поправки Claude \(сейчас ±10 п\.п\.\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/предел поправки ИИ \(сейчас ±10 п\.п\.\)/)).toBeInTheDocument();
     expect(screen.getByText(/Включается сама, если не хуже/)).toBeInTheDocument();
   });
 
-  it('«Базовая модель»: предел поправки Claude — из стратегии участника, а не из текста', async () => {
+  it('«Базовая модель»: предел поправки ИИ — из стратегии участника, а не из текста', async () => {
     const strategy = strategyV3();
     strategy.params.claude_max_shift = 0.075;
     renderPage(<LearningPage />, {
@@ -199,7 +199,7 @@ describe('Обучение модели: каркас и пустые состо
       me: ME_MEMBER,
       api: api({}, { 'GET /api/strategy/active': () => json(strategy) }),
     });
-    expect(await screen.findByText(/предел поправки Claude \(сейчас ±7,5 п\.п\.\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/предел поправки ИИ \(сейчас ±7,5 п\.п\.\)/)).toBeInTheDocument();
   });
 
   it('«Базовая модель»: стратегия не пришла — текст без числа', async () => {
@@ -209,7 +209,7 @@ describe('Обучение модели: каркас и пустые состо
       me: ME_MEMBER,
       api: api({}, { 'GET /api/strategy/active': () => json({ detail: 'error' }, 500) }),
     });
-    expect(await screen.findByText(/предел поправки Claude — только решением администратора/)).toBeInTheDocument();
+    expect(await screen.findByText(/предел поправки ИИ — только решением администратора/)).toBeInTheDocument();
     expect(screen.queryByText(/±10/)).toBeNull();
   });
 

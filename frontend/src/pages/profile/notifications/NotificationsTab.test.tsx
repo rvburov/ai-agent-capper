@@ -98,7 +98,7 @@ describe('Кабинет: уведомления', () => {
     const box = await what();
     expect(await within(box).findByRole('switch', { name: 'На сайте: Ставка рассчитана автоматически' })).toBeChecked();
     // лимит участника: 80% от $10 — как в макете, из /api/ai/budget
-    expect(within(box).getByText('На 80% ($8 из $10) — предупреждение; когда остатка не хватит на вызов Claude, анализы остановятся до решения администратора')).toBeInTheDocument();
+    expect(within(box).getByText('На 80% ($8 из $10) — предупреждение; когда остатка не хватит на вызов API, анализы остановятся до решения администратора')).toBeInTheDocument();
     expect(within(box).getByRole('switch', { name: 'На сайте: Лимит ИИ: 80% и остановка' })).toBeChecked();
     expect(within(box).getByRole('switch', { name: 'На сайте: Решение по ключу администратора' })).toBeChecked();
     for (const title of ['Вход с нового устройства', 'Неудачные попытки входа', 'Сообщение администратора']) {
@@ -204,7 +204,7 @@ describe('Кабинет: уведомления', () => {
     expect(within(box).getByText('Урок готов к решению, кандидат версии проверен, базовая модель перекалибрована или не включена')).toBeInTheDocument();
     expect(await within(box).findByText(/^Общий бюджет ключа администратора — \$60 в месяц/)).toBeInTheDocument();
     expect(await within(box).findByText('Участник на своем ключе просит вернуть его на ваш. Сейчас ждут: 1')).toBeInTheDocument();
-    expect(within(box).getByText('Участник израсходовал 80% лимита или ему не хватает на вызов Claude. Сейчас у порога: Игорь Нестеров')).toBeInTheDocument();
+    expect(within(box).getByText('Участник израсходовал 80% лимита или ему не хватает на вызов API. Сейчас у порога: Игорь Нестеров')).toBeInTheDocument();
     expect(within(box).queryByRole('switch', { name: 'На сайте: Лимит ИИ: 80% и остановка' })).toBeNull();
   });
 

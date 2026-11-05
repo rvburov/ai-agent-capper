@@ -43,6 +43,7 @@ from app.admin.terminal import EXIT_CANCELLED, EXIT_TRIAL, CliError, confirmed, 
 from app.agent.client import client_for
 from app.agent.config import AgentConfig, load_agent_config
 from app.agent.errors import ClaudeStepError
+from app.agent.providers import resolve_model
 from app.agent.runs import price_for
 from app.core.i18n import t
 from app.core.redis import create_redis
@@ -835,6 +836,11 @@ async def _smoke_new(args: argparse.Namespace, maker: Maker) -> None:
             raise _no_admin(args.email)
         config = await load_agent_config(db)
         safe = smoke_eval.safe_since(config.analysis_model)
+        cutoff_known = config.analysis_model in smoke_eval.SAFE_SINCE
+        if not cutoff_known and not args.before_cutoff:
+            raise CliError("smoke_eval.cutoff_unknown", model=config.analysis_model)
+        if not cutoff_known:
+            say(t("cli.smoke_eval.cutoff_unknown_note", model=config.analysis_model))
         if args.since < safe and not args.before_cutoff:
             raise CliError(
                 "smoke_eval.since_cutoff",
@@ -854,7 +860,7 @@ async def _smoke_new(args: argparse.Namespace, maker: Maker) -> None:
                 need=args.events,
             )
         try:
-            key = await key_for(db, key_source="admin", user_id=admin.id)
+            key = await key_for(db, key_source="admin", user_id=admin.id, provider=config.provider)
             price = await price_for(db, config.analysis_model)
         except ClaudeStepError as exc:
             raise _claude_failed(exc) from None
@@ -955,7 +961,8 @@ async def _smoke_resume(args: argparse.Namespace, maker: Maker) -> None:
                 error=metrics.get("error") or "—",
             )
         try:
-            key = await key_for(db, key_source="admin", user_id=0)
+            provider, _ = resolve_model(str(metrics.get("model") or "claude-opus-5-5"))
+            key = await key_for(db, key_source="admin", user_id=0, provider=provider)
         except ClaudeStepError as exc:
             raise _claude_failed(exc) from None
         await db.commit()
@@ -1040,7 +1047,7 @@ async def _parse_prepare(
     async with maker() as db:
         config = await load_agent_config(db)
         try:
-            key = await key_for(db, key_source="admin", user_id=0)
+            key = await key_for(db, key_source="admin", user_id=0, provider=config.provider)
             cost = await parse_eval.estimate_calls(db, config, texts)
         except ClaudeStepError as exc:
             raise _claude_failed(exc) from None

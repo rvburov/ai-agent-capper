@@ -109,6 +109,8 @@ class Settings(BaseSettings):
     # Адрес Claude API. Меняется только для локальных прогонов без ключа: поддельный
     # сервер tests/fake_claude.py. В prod — только https (ключ уходит в заголовке)
     anthropic_base_url: str = "https://api.anthropic.com"
+    # Региональные адреса внешних API задает оператор; ключи сюда не входят.
+    provider_endpoints: dict[str, str] = Field(default_factory=dict)
 
     # Push-уведомления браузера (Web Push, этап 6): ключи VAPID. Без них приложение работает,
     # push выключен (GET /api/me/push-config отвечает null). Новые ключи:
@@ -137,6 +139,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _check_secrets(self) -> "Settings":
+        from app.agent.providers import validate_endpoint
+
+        for provider, endpoint in self.provider_endpoints.items():
+            validate_endpoint(provider, endpoint)
         self._check_vapid()
         if self.env != "prod":
             return self._check_dev_keys()

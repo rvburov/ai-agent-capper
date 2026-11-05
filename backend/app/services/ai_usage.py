@@ -33,6 +33,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.config import AgentConfig, load_agent_config
+from app.agent.providers import PROVIDERS
 from app.agent.runs import MTOK, USD_STEP
 from app.core.errors import AppError
 from app.db.models import (
@@ -348,7 +349,9 @@ async def usage(
     # «хватит на N анализов» остатка лимита, который тратится только на этом ключе
     admin_avg = _avg([item.cost_usd for item in finished if item.key_source == "admin"], AVG_STEP)
     settings = await get_app_settings(db)
-    config = await load_agent_config(db)
+    config = await load_agent_config(
+        db, key_source="own" if user.ai_mode == "own" else "admin", user_id=user.id
+    )
     forecast, left, pace_usd = await _forecast(
         db, user, span, totals.cost, keys["admin"], admin_avg, config, settings.monthly_budget_usd
     )
@@ -420,7 +423,7 @@ async def usage(
             news_ttl_hours=config.news_ttl_hours,
             news_lookback_days=config.news_lookback_days,
             news_domains=list(config.news_domains),
-            news_prompt_cache=config.news_prompt_cache,
+            news_prompt_cache=config.news_prompt_cache and config.provider == "anthropic",
             analysis_model=config.analysis_model,
             analysis_effort=config.analysis_effort,
             analysis_parallel=config.analysis_parallel,
@@ -431,7 +434,7 @@ async def usage(
             postmortem_enabled=config.postmortem_enabled,
             postmortem_model=config.postmortem_model,
             postmortem_effort=config.postmortem_effort,
-            postmortem_batch=True,
+            postmortem_batch=PROVIDERS[config.provider].supports_batch,
         ),
         savings=await ai_savings.savings(
             db,

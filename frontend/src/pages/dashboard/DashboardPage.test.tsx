@@ -404,7 +404,7 @@ describe('Главная', () => {
       },
     });
     const costs = (await screen.findByText('Расходы ИИ в октябре')).closest('section')!;
-    expect(await within(costs).findByText('Свой ключ · расход с вашего счета Anthropic')).toBeInTheDocument();
+    expect(await within(costs).findByText('Свой ключ · расход с вашего счета у провайдера')).toBeInTheDocument();
     expect(within(costs).getByText('$4,20')).toBeInTheDocument();
     expect(within(costs).getByText('с вашего счета за октябрь')).toBeInTheDocument();
     const value = (label: string) => within(costs).getByText(label).nextElementSibling;
@@ -412,7 +412,7 @@ describe('Главная', () => {
     expect(value('Потолок на анализ')).toHaveTextContent('до $1,50');
     expect(value('Из кэша')).toHaveTextContent('68% входных токенов');
     expect(within(costs).queryByText('До перехода')).toBeNull();
-    expect(within(costs).getByRole('link', { name: 'Ключ Claude' })).toHaveAttribute('href', '/profile/key');
+    expect(within(costs).getByRole('link', { name: 'Ключ ИИ' })).toHaveAttribute('href', '/profile/key');
   });
 
   it('свой ключ после перехода в этом месяце: «До перехода» вместо прогноза и пояснение', async () => {

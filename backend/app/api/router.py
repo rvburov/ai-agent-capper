@@ -30,6 +30,7 @@ from app.api.routes import (
     markets,
     me,
     players,
+    provider_connections,
     push,
     settings,
     strategy,
@@ -49,6 +50,7 @@ api_router.include_router(bookmakers.router)
 api_router.include_router(settings.router)
 api_router.include_router(admin.router)
 api_router.include_router(ai.router)
+api_router.include_router(provider_connections.router)
 api_router.include_router(admin_ai.router)
 api_router.include_router(admin_settings.router)
 api_router.include_router(admin_messages.router)

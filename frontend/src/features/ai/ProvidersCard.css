@@ -1,0 +1,86 @@
+.providers-card .card-body,
+.providers-editor,
+.providers-form {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.providers-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.providers-status code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.providers-models,
+.providers-price-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.providers-models .input {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+.providers-prices {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.providers-prices summary {
+  cursor: pointer;
+  font-weight: 500;
+  padding: 6px 0;
+  min-height: 40px;
+}
+.providers-price-group {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 12px;
+  margin: 12px 0 0;
+  min-width: 0;
+}
+.providers-price-group legend {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  padding: 0 4px;
+  overflow-wrap: anywhere;
+}
+.providers-activate {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.providers-activate p {
+  margin: 0;
+}
+.providers-form .field {
+  margin: 0;
+  min-width: 0;
+}
+.providers-card .btn {
+  min-height: 42px;
+}
+.providers-actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 480px) {
+  .providers-models,
+  .providers-price-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .providers-activate > .btn {
+    width: 100%;
+  }
+}
+
+.providers-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+}

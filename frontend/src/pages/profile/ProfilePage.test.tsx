@@ -48,7 +48,7 @@ function routes(me: Me, extra: Record<string, Handler> = {}): Record<string, Han
     'GET /api/settings': () => json({ currency: 'EUR' }),
     'GET /api/admin/users': () => json([{ id: 1, status: 'active' }, { id: 2, status: 'active' }, { id: 3, status: 'deleted' }]),
     'GET /api/admin/invites': () => json([{ id: 1 }]),
-    // точка у вкладки «Ключ Claude» берется из лимита
+    // точка у вкладки «Ключ ИИ» берется из лимита
     'GET /api/ai/budget': () => json(aiBudget()),
     // метка «Пауза до …» в сводке
     'GET /api/me/play-limits': () => json(playLimitsOut()),

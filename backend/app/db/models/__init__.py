@@ -2,7 +2,16 @@
 (его читают Alembic и тесты). Файлы по разделам: auth, admin, ai, tennis, betting, learning."""
 
 from app.db.models.admin import AUDIT_ACTIONS, BUDGET_ALERT_PCTS, AdminAuditLog, AppSettings
-from app.db.models.ai import AGENT_RUN_KINDS, KEY_SOURCES, AgentRun, AiLimit, ModelPrice, UserSecret
+from app.db.models.ai import (
+    AGENT_RUN_KINDS,
+    AI_PROVIDERS,
+    KEY_SOURCES,
+    AgentRun,
+    AiConnection,
+    AiLimit,
+    ModelPrice,
+    UserSecret,
+)
 from app.db.models.auth import (
     ACCESS_CODE_KINDS,
     ACCOUNT_DELETION_DELAY,
@@ -55,6 +64,7 @@ from app.db.models.learning import (
     LessonWatch,
     MlModel,
     Postmortem,
+    ProviderBatch,
     WeeklyReport,
 )
 from app.db.models.tennis import (
@@ -84,6 +94,7 @@ __all__ = [
     "ACCOUNT_DELETION_DELAY",
     "AGENT_RUN_KINDS",
     "AI_MODES",
+    "AI_PROVIDERS",
     "ANALYSIS_ACTIVE_STATUSES",
     "ANALYSIS_DECISIONS",
     "ANALYSIS_INPUT_KINDS",
@@ -114,6 +125,7 @@ __all__ = [
     "AccessCode",
     "AdminAuditLog",
     "AgentRun",
+    "AiConnection",
     "AiLimit",
     "Analysis",
     "AppSettings",
@@ -148,6 +160,7 @@ __all__ = [
     "PlayerRating",
     "Postmortem",
     "Prediction",
+    "ProviderBatch",
     "PushSubscription",
     "RecoveryCode",
     "StrategyVersion",

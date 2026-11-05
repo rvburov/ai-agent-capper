@@ -10,6 +10,7 @@ import {
   memberLimit,
 } from '../../features/admin/testData';
 import type { MemberLimit } from '../../features/admin/types';
+import { providerConnection, providersResponse } from '../../features/ai/providersTestData';
 import { apiError, json, ME_ADMIN, mockFetch, type Handler } from '../../test/fetchMock';
 import { renderPage } from '../../test/renderPage';
 import { setViewportWidth } from '../../test/setup';
@@ -58,6 +59,7 @@ function routes(extra: Record<string, Handler> = {}, members: MemberLimit[] = ME
     'GET /api/admin/ai/limits': () => json({ defaults: LIMIT_DEFAULTS, members }),
     'GET /api/admin/ai/budget': () => json(adminBudget()),
     'GET /api/admin/ai/key': () => json(adminKey()),
+    'GET /api/admin/ai/providers': () => json(providersResponse()),
     ...extra,
   };
 }
@@ -87,11 +89,11 @@ describe('Администрирование: ключ и бюджет', () => {
   it('ключ, бюджет с полосой и прогнозом, лимиты участников и правила порогов', async () => {
     mockFetch(routes());
     renderAdmin('/admin/key');
-    const key = (await screen.findByText('sk-ant-…m9Tq')).closest('section')!;
-    expect(within(key).getByRole('heading', { name: 'Ключ администратора' })).toBeInTheDocument();
-    expect(within(key).getByText('Работает')).toBeInTheDocument();
-    expect(within(key).getByText('3 человека и общие задачи')).toBeInTheDocument();
-    expect(within(key).getByText(/например, \$70 в месяц/)).toBeInTheDocument();
+    const key = (await screen.findByRole('heading', { name: 'Провайдер и модели программы' })).closest('section')!;
+    expect(within(key).getByText('Ключ ····m9Tq')).toBeInTheDocument();
+    expect(within(key).getByText('Готов к анализу')).toBeInTheDocument();
+    expect(within(key).getByRole('button', { name: /^Провайдер:/ })).toHaveTextContent('Anthropic · Claude');
+    expect(within(key).getByRole('link', { name: 'Консоль провайдера ↗' })).toHaveAttribute('href', 'https://platform.claude.com/');
 
     const budget = (await screen.findByText('$41,20')).closest('section')!;
     expect(within(budget).getByText('$41,20')).toBeInTheDocument();
@@ -117,7 +119,7 @@ describe('Администрирование: ключ и бюджет', () => {
       'Дмитрий Шульцсвой ключ …7Qx2',
     ]);
     expect(within(rows[0]!).getByText('Без личного лимита — только общий бюджет')).toBeInTheDocument();
-    expect(within(rows[3]!).getByText('Лимит трат — в его консоли Anthropic')).toBeInTheDocument();
+    expect(within(rows[3]!).getByText('Лимит трат — в его консоли провайдера')).toBeInTheDocument();
     expect(within(rows[3]!).getByText('задает участник')).toBeInTheDocument();
     // 91% лимита — выше порога уведомления 80%: процент желтый
     expect(within(rows[2]!).getByText('91%')).toHaveClass('warn-text');
@@ -145,111 +147,78 @@ describe('Администрирование: ключ и бюджет', () => {
     expect(screen.queryByText(/—/, { selector: '.adm-rule-k' })).not.toBeInTheDocument();
   });
 
-  it('замена ключа: формат на месте, код 2FA в окне, ключ не принят — ошибка под полем', async () => {
+  it('замена ключа провайдера: формат до запроса, подтверждение 2FA, ошибка сохраняет рабочее подключение', async () => {
     const user = userEvent.setup();
-    let attempt = 0;
-    const { calls } = mockFetch(
-      routes({
-        'PUT /api/admin/ai/key': () =>
-          ++attempt === 1
-            ? apiError(400, 'ai.key_rejected', 'Anthropic не принял ключ Claude: он отозван, неверный или не дает доступа к нужной модели')
-            : json(adminKey({ last4: 'WXYZ', verified_at: '2026-10-07T09:00:00Z' })),
-      }),
-    );
+    let saved = false;
+    let attempts = 0;
+    const { calls } = mockFetch(routes({
+      'GET /api/admin/ai/providers': () => json(providersResponse('admin', {
+        connections: [providerConnection('anthropic', saved ? { last4: 'WXYZ' } : {})],
+      })),
+      'PUT /api/admin/ai/providers/anthropic': () => ++attempts === 1
+        ? apiError(400, 'ai.key_rejected', 'Провайдер не принял ключ API')
+        : (saved = true, json(providerConnection('anthropic', { last4: 'WXYZ' }))),
+    }));
     renderAdmin('/admin/key');
-    await user.click(await screen.findByRole('button', { name: 'Заменить ключ' }));
-    const field = screen.getByLabelText('Новый ключ');
-    expect(field).toHaveFocus();
-    await user.type(field, 'sk-ant-short');
+    const input = await screen.findByLabelText('Новый ключ API · для замены');
+    expect(input).toHaveAttribute('type', 'password');
+    await user.type(input, 'short');
     await user.click(screen.getByRole('button', { name: 'Проверить и сохранить' }));
-    expect(screen.getByText('Ключ начинается с sk-ant- и длиннее 20 символов — скопируйте его целиком')).toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-
-    await user.clear(field);
-    await user.type(field, 'sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+    expect(screen.getByText('Введите ключ целиком: от 16 до 512 символов.')).toBeInTheDocument();
+    expect(calls.some(request => request.method === 'PUT')).toBe(false);
+    await user.clear(input);
+    await user.type(input, 'test-provider-api-key-WXYZ');
     await user.click(screen.getByRole('button', { name: 'Проверить и сохранить' }));
-    let dialog = screen.getByRole('dialog', { name: 'Заменить ключ администратора' });
-    expect(within(dialog).getByText(/Старый sk-ant-…m9Tq перестанет использоваться сразу/)).toBeInTheDocument();
-    const go = within(dialog).getByRole('button', { name: 'Проверить и сохранить' });
-    expect(go).toBeDisabled();
-    await user.type(within(dialog).getByLabelText('Код 2FA из вашего приложения'), '123456');
-    await user.click(go);
-    // ключ не принят: окно закрылось, ошибка — под полем ключа
-    expect(await screen.findByText(/Anthropic не принял ключ Claude/)).toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(await bodyOf(calls.find((r) => r.method === 'PUT')!)).toEqual({
-      key: 'sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ',
-      totp_code: '123456',
-    });
-
-    await user.click(screen.getByRole('button', { name: 'Проверить и сохранить' }));
-    dialog = screen.getByRole('dialog', { name: 'Заменить ключ администратора' });
-    await user.type(within(dialog).getByLabelText('Код 2FA из вашего приложения'), '654321');
+    const dialog = screen.getByRole('dialog', { name: 'Сохранить подключение Anthropic · Claude' });
+    expect(within(dialog).getByRole('button', { name: 'Проверить и сохранить' })).toBeDisabled();
+    await user.type(within(dialog).getByLabelText('Код из приложения-аутентификатора'), '111111');
     await user.click(within(dialog).getByRole('button', { name: 'Проверить и сохранить' }));
-    expect(await toast('Ключ проверен и сохранен: sk-ant-…WXYZ')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Новый ключ')).not.toBeInTheDocument();
+    expect(await within(dialog).findByText('Провайдер не принял ключ API')).toBeInTheDocument();
+    expect(screen.getByText('Ключ ····m9Tq')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Код из приложения-аутентификатора')).toHaveValue('');
+    await user.type(within(dialog).getByLabelText('Код из приложения-аутентификатора'), '222222');
+    await user.click(within(dialog).getByRole('button', { name: 'Проверить и сохранить' }));
+    expect(await toast('Подключение проверено и сохранено. Активный провайдер не изменен.')).toBeInTheDocument();
+    expect(await screen.findByText('Ключ ····WXYZ')).toBeInTheDocument();
+    expect(input).toHaveValue('');
+    const requests = calls.filter(request => request.method === 'PUT');
+    expect(await bodyOf(requests.at(-1)!)).toMatchObject({ key: 'test-provider-api-key-WXYZ', totp_code: '222222' });
+    expect(calls.some(request => request.url.endsWith('/activate'))).toBe(false);
   });
 
-  it('нет связи с Anthropic: код 2FA уже принят — окно закрывается, ошибка плашкой, новый код в новом окне', async () => {
+  it('ошибка проверки API оставляет окно для повтора с новым кодом 2FA и не меняет активный ключ', async () => {
     const user = userEvent.setup();
-    let attempt = 0;
-    const { calls } = mockFetch(
-      routes({
-        'PUT /api/admin/ai/key': () => {
-          attempt += 1;
-          if (attempt === 1) return apiError(503, 'ai.key_unavailable', 'Не удалось проверить ключ: нет связи с Anthropic. Попробуйте еще раз чуть позже');
-          if (attempt === 2) return apiError(502, 'ai.key_check_failed', 'Anthropic ответил ошибкой 500 при проверке ключа. Попробуйте еще раз чуть позже');
-          return json(adminKey({ last4: 'WXYZ', verified_at: '2026-10-07T09:00:00Z' }));
-        },
-      }),
-    );
+    const { calls } = mockFetch(routes({
+      'PUT /api/admin/ai/providers/anthropic': () => apiError(503, 'ai.key_unavailable', 'Нет связи с API провайдера'),
+    }));
     renderAdmin('/admin/key');
-    await user.click(await screen.findByRole('button', { name: 'Заменить ключ' }));
-    const field = screen.getByLabelText('Новый ключ');
-    await user.type(field, 'sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ');
-    for (const [code, message] of [
-      ['111111', /нет связи с Anthropic/],
-      ['222222', /Anthropic ответил ошибкой 500/],
-    ] as const) {
-      await user.click(screen.getByRole('button', { name: 'Проверить и сохранить' }));
-      const dialog = screen.getByRole('dialog', { name: 'Заменить ключ администратора' });
-      // новое окно — с пустым полем кода: прежний код сервер уже принял и второй раз не примет
-      expect(within(dialog).getByLabelText('Код 2FA из вашего приложения')).toHaveValue('');
-      await user.type(within(dialog).getByLabelText('Код 2FA из вашего приложения'), code);
-      await user.click(within(dialog).getByRole('button', { name: 'Проверить и сохранить' }));
-      const alert = await screen.findByText(message);
-      expect(alert.closest('[role="alert"]')).not.toBeNull();
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      // ключ в поле остается: повторить можно, не вставляя его заново
-      expect(field).toHaveValue('sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ');
-    }
-    expect(screen.queryByText(/нет связи с Anthropic/)).not.toBeInTheDocument();
+    await user.type(await screen.findByLabelText('Новый ключ API · для замены'), 'test-provider-key-WXYZ');
     await user.click(screen.getByRole('button', { name: 'Проверить и сохранить' }));
-    const dialog = screen.getByRole('dialog', { name: 'Заменить ключ администратора' });
-    await user.type(within(dialog).getByLabelText('Код 2FA из вашего приложения'), '333333');
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Код из приложения-аутентификатора'), '111111');
     await user.click(within(dialog).getByRole('button', { name: 'Проверить и сохранить' }));
-    expect(await toast('Ключ проверен и сохранен: sk-ant-…WXYZ')).toBeInTheDocument();
-    const codes = await Promise.all(
-      calls.filter((r) => r.method === 'PUT').map(async (r) => ((await bodyOf(r)) as { totp_code: string }).totp_code),
-    );
-    expect(codes).toEqual(['111111', '222222', '333333']);
+    expect(await within(dialog).findByText('Нет связи с API провайдера')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Код из приложения-аутентификатора')).toHaveValue('');
+    expect(screen.getByText('Ключ ····m9Tq')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Отмена' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Новый ключ API · для замены')).toHaveValue('');
+    expect(calls.filter(request => request.method === 'PUT')).toHaveLength(1);
   });
 
-  it('неверный код 2FA остается в окне под полем кода', async () => {
+  it('неверный код 2FA остается в окне подтверждения провайдера', async () => {
     const user = userEvent.setup();
-    mockFetch(
-      routes({
-        'PUT /api/admin/ai/key': () =>
-          apiError(403, 'admin.totp_invalid', 'Код 2FA не подходит: проверьте приложение и введите новый код'),
-      }),
-    );
+    mockFetch(routes({
+      'PUT /api/admin/ai/providers/anthropic': () => apiError(403, 'admin.totp_invalid', 'Код 2FA не подходит: введите новый код'),
+    }));
     renderAdmin('/admin/key');
-    await user.click(await screen.findByRole('button', { name: 'Заменить ключ' }));
-    await user.type(screen.getByLabelText('Новый ключ'), 'sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ{Enter}');
-    const dialog = screen.getByRole('dialog', { name: 'Заменить ключ администратора' });
-    await user.type(within(dialog).getByLabelText('Код 2FA из вашего приложения'), '000000');
+    await user.type(await screen.findByLabelText('Новый ключ API · для замены'), 'test-provider-key-WXYZ');
+    await user.click(screen.getByRole('button', { name: 'Проверить и сохранить' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Код из приложения-аутентификатора'), '000000');
     await user.click(within(dialog).getByRole('button', { name: 'Проверить и сохранить' }));
     expect(await within(dialog).findByText(/Код 2FA не подходит/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Код из приложения-аутентификатора')).toHaveValue('');
   });
 
   it('бюджет: границы $1–5000, не меньше потраченного; порог через единый выпадающий список', async () => {
@@ -422,7 +391,7 @@ describe('Администрирование: ключ и бюджет', () => {
     expect(within(card).getByRole('switch', { name: 'Пауза: Ольга Лехтинен' })).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Дмитрий Шульц' })).toHaveTextContent(
-      'Лимит трат — в его консоли Anthropic. Потолок на анализ — $1, его задает участник',
+      'Лимит трат — в его консоли провайдера. Потолок на анализ — $1, его задает участник',
     );
   });
 });
@@ -447,7 +416,7 @@ describe('Администрирование: меню участника — л
     expect(within(menu).getByRole('menuitem', { name: /Потолок \$1 на анализ/ })).toBeDisabled();
     await user.click(within(menu).getByRole('menuitem', { name: /Разрешить вернуть ключ администратора/ }));
     const dialog = screen.getByRole('dialog', { name: 'Вернуть на ключ администратора' });
-    expect(within(dialog).getByText(/Его ключ sk-ant-…7Qx2 отключится и удалится с сервера/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Его ключ ····7Qx2 отключится и удалится с сервера/)).toBeInTheDocument();
     expect(within(dialog).getByText('По умолчанию для новых участников: $10 в месяц · 3 анализа в день · $1 на анализ.')).toBeInTheDocument();
     await user.clear(within(dialog).getByLabelText('В месяц, $'));
     await user.type(within(dialog).getByLabelText('В месяц, $'), '12');

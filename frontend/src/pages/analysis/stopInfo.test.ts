@@ -15,10 +15,10 @@ function failed(code: string, params: Record<string, unknown> = {}, over: Partia
 }
 
 describe('почему анализ остановился — по коду и по тому, кто смотрит', () => {
-  it('сбой Claude: текст кода, перезапуск сразу', () => {
+  it('сбой ИИ: текст кода, перезапуск сразу', () => {
     const info = stopInfo(failed('ai.overloaded'), { isAdmin: false, access: aiBudget(), t });
     expect(info).toEqual({
-      reason: 'Claude сейчас перегружен. Перезапустите анализ через несколько минут',
+      reason: 'ИИ сейчас перегружен. Перезапустите анализ через несколько минут',
       restart: true,
       wait: null,
       link: null,
@@ -30,7 +30,7 @@ describe('почему анализ остановился — по коду и 
     const info = stopInfo(failed('ai.monthly_limit', { limit: '10,00' }), { isAdmin: false, access: blocked, t });
     // сумма лимита — как в карточках и макете: $10, а не $10,00
     expect(info.reason).toBe(
-      'Лимита на ИИ в этом месяце ($10) не хватает на следующий вызов Claude. Попросите администратора поднять лимит или подключите свой ключ',
+      'Лимита на ИИ в этом месяце ($10) не хватает на следующий вызов API. Попросите администратора поднять лимит или подключите свой ключ',
     );
     expect(info.restart).toBe(false);
     // причина та же, что у остановки: совет уже сказан строкой выше — без «(сейчас: …)»
@@ -72,7 +72,7 @@ describe('почему анализ остановился — по коду и 
   it('потолок анализа: участник ждет администратора, администратор — убрать события', () => {
     const error = failed('ai.analysis_cap', { cap: '0.50' });
     const member = stopInfo(error, { isAdmin: false, access: aiBudget({ per_analysis_usd: 0.5 }), t });
-    expect(plain(member.reason)).toMatch(/^Следующий вызов Claude вместе с уже потраченными \$0,06 .* потолка \$0,50/);
+    expect(plain(member.reason)).toMatch(/^Следующий вызов API вместе с уже потраченными \$0,06 .* потолка \$0,50/);
     expect(member.restart).toBe(false);
     expect(member.wait).toBe('Перезапуск станет доступен, когда администратор поднимет потолок');
     const raised = stopInfo(error, { isAdmin: false, access: aiBudget({ per_analysis_usd: 1 }), t });
@@ -92,23 +92,23 @@ describe('почему анализ остановился — по коду и 
     const info = stopInfo(failed('ai.monthly_limit', { limit: '10,00' }, { restart: paused }), { isAdmin: false, access: aiBudget(), t });
     expect(info.restart).toBe(false);
     expect(info.wait).toBe('Перезапуск станет доступен, когда лимит позволит (сейчас: анализы на паузе по решению администратора)');
-    // потолок подняли, но в него не помещается вызов Claude: кнопка ждет
+    // потолок подняли, но в него не помещается вызов API: кнопка ждет
     const cap = { allowed: false, reason_code: 'ai.analysis_cap', reason_params: { cap: '2,00' }, retry_at: null };
     const capped = stopInfo(failed('ai.analysis_cap', { cap: '1,00', need: '0,16' }, { restart: cap }), { isAdmin: false, access: aiBudget({ per_analysis_usd: 2 }), t });
     expect(capped.restart).toBe(false);
     expect(plain(capped.reason)).toBe(
-      'Следующий вызов Claude может стоить до $0,16, а вместе с уже потраченными $0,06 это больше потолка $1 на один анализ. Попросите администратора поднять потолок или уберите часть событий',
+      'Следующий вызов API может стоить до $0,16, а вместе с уже потраченными $0,06 это больше потолка $1 на один анализ. Попросите администратора поднять потолок или уберите часть событий',
     );
     expect(stopInfo(failed('ai.analysis_cap', { cap: '1,00' }, { restart: allowed }), { isAdmin: true, access: aiBudget(), t })).toMatchObject({ restart: true, wait: null });
   });
 
-  it('свой ключ: потолок и отказ ключа ведут в «Ключ Claude»', () => {
+  it('свой ключ: потолок и отказ ключа ведут в «Ключ ИИ»', () => {
     const cap = stopInfo(failed('ai.own_cap', { cap: 1 }, { key_source: 'own' }), { isAdmin: false, access: aiBudget(), t });
     expect(cap.link).toEqual({ label: 'Поднять свой потолок', to: 'profileKey' });
     expect(cap.reason).toMatch(/дороже вашего потолка \$1 на один анализ/);
     expect(cap.restart).toBe(true);
     const key = stopInfo(failed('ai.key_rejected', {}, { key_source: 'own' }), { isAdmin: false, access: aiBudget(), t });
-    expect(key.reason).toBe('Anthropic не принял ваш ключ: он отозван или неверный. Анализы на вашем ключе остановлены');
+    expect(key.reason).toBe('Провайдер не принял ваш ключ: он отозван или неверный. Анализы на вашем ключе остановлены');
     expect(key.link?.to).toBe('profileKey');
   });
 
@@ -119,7 +119,7 @@ describe('почему анализ остановился — по коду и 
     const admin = stopInfo(failed('ai.billing'), { isAdmin: true, access: aiBudget(), t });
     expect(admin.link).toEqual({ label: 'Ключ и бюджет', to: 'adminKey' });
     const budget = stopInfo(failed('ai.budget_exhausted'), { isAdmin: false, access: aiBudget(), t });
-    expect(budget.reason).toBe('Общего бюджета ключа администратора на месяц не хватает на анализ: остаток меньше, чем может стоить вызов Claude');
+    expect(budget.reason).toBe('Общего бюджета ключа администратора на месяц не хватает на анализ: остаток меньше, чем может стоить вызов API');
   });
 
   it('неизвестный код и анализ без ошибки — общий текст', () => {

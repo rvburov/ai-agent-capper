@@ -129,7 +129,7 @@ describe('Администрирование: «Обзор»', () => {
       ['return', 2],
       ['limit', 4],
     ]);
-    // 88% при пороге 90%, но остатка не хватает на вызов Claude: сервер ставит уровень 100
+    // 88% при пороге 90%, но остатка не хватает на вызов API: сервер ставит уровень 100
     const stopped = adminAttention({
       return_requests: [],
       alert_pct: 90,
@@ -153,7 +153,7 @@ describe('Администрирование: «Обзор»', () => {
     await waitFor(() => expect(tab).toHaveTextContent('(нужно решение: 2)'));
     const decisions = card('Нужно решение');
     expect(within(decisions).getByText('Ольга Лехтинен просит вернуть ключ администратора')).toBeInTheDocument();
-    expect(within(decisions).getByText(/Сейчас работает на своем ключе sk-ant-…k3Yz/)).toBeInTheDocument();
+    expect(within(decisions).getByText(/Сейчас работает на своем ключе ····k3Yz/)).toBeInTheDocument();
     expect(within(decisions).getByText('Мария Виртанен — 85% лимита')).toBeInTheDocument();
     expect(within(decisions).getByText(/\$8,50 из \$10 за .+, сегодня 2 из 3 анализов\. При таком темпе лимит закончится 16 окт, и анализы на вашем ключе остановятся\./)).toBeInTheDocument();
     expect(within(decisions).getByRole('button', { name: 'Поднять лимит: Мария Виртанен' })).toBeInTheDocument();
@@ -161,7 +161,7 @@ describe('Администрирование: «Обзор»', () => {
     expect(await screen.findByRole('dialog', { name: 'Вернуть на ключ администратора' })).toBeInTheDocument();
   });
 
-  it('остатка не хватает на вызов Claude (уровень 100 с сервера) — «анализы остановлены», красным', async () => {
+  it('остатка не хватает на вызов API (уровень 100 с сервера) — «анализы остановлены», красным', async () => {
     const stopped = adminAttention({
       return_requests: [],
       alert_pct: 90,
@@ -283,7 +283,7 @@ describe('Администрирование: «Расход ИИ»', () => {
 
   it('плитки, по людям с общими задачами и итогом, по задачам, проверки отдельно', async () => {
     renderAdmin('/admin/usage');
-    expect(await screen.findByText('1–13 октября (дни по UTC) · все суммы в долларах, как считает Anthropic')).toBeInTheDocument();
+    expect(await screen.findByText('1–13 октября (дни по UTC) · расходы на API в долларах')).toBeInTheDocument();
     const spent = screen.getByText('С вашего ключа', { selector: '.stat-label' }).closest('section')!;
     expect(spent).toHaveTextContent('$41,20');
     expect(spent).toHaveTextContent('69% бюджета $60');
@@ -311,7 +311,7 @@ describe('Администрирование: «Расход ИИ»', () => {
     expect(within(tasks).getByText(/Прогон на истории сентября — \$4,50\. В общий бюджет \$60 не входит\./)).toBeInTheDocument();
 
     const own = card('На своем ключе');
-    expect(await within(own).findByText('12 анализов · ключ sk-ant-…7Qx2')).toBeInTheDocument();
+    expect(await within(own).findByText('12 анализов · ключ ····7Qx2')).toBeInTheDocument();
     expect(within(own).getByText('$3,40')).toBeInTheDocument();
   });
 

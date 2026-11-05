@@ -33,6 +33,7 @@ x-backend-env: &backend-env
   CAPPER_DATABASE_URL: postgresql+asyncpg://capper:${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD в deploy/.env}@postgres:5432/capper
   CAPPER_REDIS_URL: redis://redis:6379/0
   CAPPER_REDIS_PREFIX: "capper:"
+  CAPPER_PROVIDER_ENDPOINTS: '${CAPPER_PROVIDER_ENDPOINTS:-{}}'
   CAPPER_SECRET_KEY: ${CAPPER_SECRET_KEY:?задайте CAPPER_SECRET_KEY в deploy/.env}
   CAPPER_MASTER_KEYS: ${CAPPER_MASTER_KEYS:?задайте CAPPER_MASTER_KEYS в deploy/.env}
   CAPPER_PUBLIC_ORIGIN: https://${CAPPER_DOMAIN:?задайте CAPPER_DOMAIN в deploy/.env}

@@ -58,7 +58,7 @@ async def world(
 ) -> dict[int, int]:
     """Архив 2024–2025 основного тура с кэфами; «срез знаний модели» — 1 января 2025."""
     monkeypatch.setattr(eval_sets, "EVAL_SINCE", SINCE)
-    monkeypatch.setattr(smoke_eval, "SAFE_SINCE", {})
+    monkeypatch.setattr(smoke_eval, "SAFE_SINCE", {"claude-opus-5-5": SINCE})
     monkeypatch.setattr(smoke_eval, "DEFAULT_SAFE_SINCE", SINCE)
     data = make_world(
         players=60,

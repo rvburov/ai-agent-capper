@@ -474,7 +474,7 @@ async def test_quick_check_enable_disable(
     await seed_prices(db)
     since = datetime.now(UTC).date() - timedelta(days=400)
     monkeypatch.setattr(smoke_eval, "POLL_SECONDS", 0.0)
-    monkeypatch.setattr(smoke_eval, "SAFE_SINCE", {})
+    monkeypatch.setattr(smoke_eval, "SAFE_SINCE", {"claude-opus-5-5": since})
     monkeypatch.setattr(smoke_eval, "DEFAULT_SAFE_SINCE", since)
     admin = await admin_signed_in(make_client, make_user, login)
     member = await signed_in(make_client, make_user, login)
@@ -605,7 +605,7 @@ async def test_quick_check_refusals(
     # Архив кончается 2025 годом, а дата среза — июль 2026: матчей нет
     preview = (await admin.client.get(f"/api/lessons/{lesson.id}/quick-check")).json()
     assert preview["events"] == 0 and preview["reason"] == "lesson.quick_check_no_matches"
-    monkeypatch.setattr(smoke_eval, "SAFE_SINCE", {})
+    monkeypatch.setattr(smoke_eval, "SAFE_SINCE", {"claude-opus-5-5": date(2025, 1, 1)})
     monkeypatch.setattr(smoke_eval, "DEFAULT_SAFE_SINCE", date(2025, 1, 1))
     await db.execute(update(AppSettings).values(eval_budget_usd=Decimal("0.5")))
     await db.commit()

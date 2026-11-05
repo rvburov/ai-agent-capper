@@ -17,6 +17,7 @@ from app.db.base import Base
 from app.db.models import (
     AccessCode,
     AgentRun,
+    AiConnection,
     AiLimit,
     Analysis,
     BankrollLedger,
@@ -34,6 +35,7 @@ from app.db.models import (
     PlayLimit,
     Postmortem,
     Prediction,
+    ProviderBatch,
     PushSubscription,
     RecoveryCode,
     StrategyVersion,
@@ -66,6 +68,17 @@ def _user_fk_columns(ondelete: str) -> list[tuple[Table, str]]:
 PRIVATE_WORDS = ("bet", "bank", "ledger", "strateg", "lesson")
 
 
+def _provider_config() -> dict[str, Any]:
+    return {
+        "parse_model": "privacy-model",
+        "news_model": "privacy-model",
+        "analysis_model": "privacy-model",
+        "postmortem_model": "privacy-model",
+        "news_enabled": False,
+        "prices": [{"model": "privacy-model", "input": 1, "output": 2}],
+    }
+
+
 def _private_keys(value: Any) -> list[str]:
     """Ключи на любой глубине, в которых есть слово про ставки, банк или стратегию."""
     if isinstance(value, dict):
@@ -86,6 +99,7 @@ class Personal:
     agent_run_id: int
     bet_id: int
     postmortem_id: int
+    provider_batch_id: str
 
 
 async def _fill_personal_data(db: AsyncSession, user: User, *, suffix: str) -> Personal:
@@ -108,6 +122,13 @@ async def _fill_personal_data(db: AsyncSession, user: User, *, suffix: str) -> P
     )
     db.add_all([eval_run, analysis])
     await db.flush()
+    provider_batch = ProviderBatch(
+        id=f"privacy-{suffix}",
+        provider="openai",
+        eval_run_id=eval_run.id,
+        state={"entries": [{"params": {"system": f"private strategy {suffix}"}}]},
+    )
+    db.add(provider_batch)
     run = AgentRun(
         user_id=uid,
         key_source="admin",
@@ -185,6 +206,28 @@ async def _fill_personal_data(db: AsyncSession, user: User, *, suffix: str) -> P
             UserSecret(
                 user_id=uid, kind="anthropic_key", ciphertext=b"x", key_version=1, last4="abcd"
             ),
+            AiConnection(
+                scope="own",
+                user_id=uid,
+                provider="openai",
+                ciphertext=b"synthetic-encrypted-openai-key",
+                key_version=1,
+                last4="OPN1",
+                verified_at=now,
+                active=True,
+                config=_provider_config(),
+            ),
+            AiConnection(
+                scope="own",
+                user_id=uid,
+                provider="kimi",
+                ciphertext=b"synthetic-encrypted-kimi-key",
+                key_version=1,
+                last4="KIM1",
+                verified_at=now,
+                active=False,
+                config=_provider_config(),
+            ),
             AiLimit(
                 user_id=uid,
                 monthly_usd=Decimal("10"),
@@ -247,6 +290,7 @@ async def _fill_personal_data(db: AsyncSession, user: User, *, suffix: str) -> P
         agent_run_id=run.id,
         bet_id=bet.id,
         postmortem_id=postmortem.id,
+        provider_batch_id=provider_batch.id,
     )
 
 
@@ -315,12 +359,27 @@ async def test_delete_member_erases_personal_data(
     other = await signed_in(make_client, make_user, login, email="ivan@example.com")
     member_id, other_id = member.id, other.id
     data = await _fill_personal_data(db, member.user.user, suffix="m")
-    await _fill_personal_data(db, other.user.user, suffix="o")
+    other_data = await _fill_personal_data(db, other.user.user, suffix="o")
+    shared = AiConnection(
+        scope="admin",
+        provider="openai",
+        ciphertext=b"synthetic-encrypted-shared-key",
+        key_version=1,
+        last4="SHR1",
+        verified_at=utcnow(),
+        active=True,
+        config=_provider_config(),
+    )
+    db.add(shared)
+    shared_batch = ProviderBatch(id="privacy-shared", provider="openai", state={"entries": []})
+    db.add(shared_batch)
+    await db.commit()
     other_before = await _rows_of(db, other_id)
     assert all(other_before.values()), other_before
     before = await _rows_of(db, member_id)
     # Каждая таблица с личными данными участника действительно заполнена
     assert all(before.values()), before
+    assert before["ai_connections.user_id"] == other_before["ai_connections.user_id"] == 2
 
     response = await _delete(admin, member_id, " OLGA@example.com ", totp_code)
     assert response.status_code == 204, response.text
@@ -328,6 +387,13 @@ async def test_delete_member_erases_personal_data(
     after = await _rows_of(db, member_id)
     assert not any(after.values()), after
     assert await _rows_of(db, other_id) == other_before
+    assert await db.get(AiConnection, shared.id, populate_existing=True) is not None
+    assert await db.get(ProviderBatch, data.provider_batch_id, populate_existing=True) is None
+    assert (
+        await db.get(ProviderBatch, other_data.provider_batch_id, populate_existing=True)
+        is not None
+    )
+    assert await db.get(ProviderBatch, shared_batch.id, populate_existing=True) is not None
 
     user = await db.get_one(User, member_id, populate_existing=True)
     assert user.status == "deleted"

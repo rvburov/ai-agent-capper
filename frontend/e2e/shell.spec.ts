@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { expect, test } from '@playwright/test';
 
+import { aiBudget } from '../src/features/ai/testData';
 import { betsApi, collectErrors, dashboardApi, expectTapTargets, horizontalOverflow, ME_ADMIN, ME_MEMBER, mockApi, playersApi } from './fixtures';
 
 // 360 px — самый узкий телефон из PLAN.md, 375 px — из CLAUDE.md
@@ -11,6 +12,28 @@ const VIEWPORTS = [
   { name: 'компьютер', width: 1366, height: 900, mobile: false },
 ] as const;
 const THEMES = ['light', 'dark'] as const;
+
+test('личные подключения: шесть API-провайдеров, переключение очищает черновик ключа', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await mockApi(page, ME_MEMBER, { 'GET /api/ai/budget': aiBudget() });
+  await page.goto('/profile/key');
+  const group = page.getByRole('radiogroup', { name: 'Чей ключ API использовать' });
+  await group.locator('label', { has: page.getByRole('radio', { name: /^Свой ключ/ }) }).click();
+  const own = page.locator('#profile-key-own');
+  await expect(own.getByRole('heading', { name: 'Мои подключения ИИ' })).toBeVisible();
+  await own.getByRole('textbox', { name: 'Ключ API', exact: true }).fill('private-draft-api-key');
+  await own.getByRole('button', { name: /^Провайдер:/ }).click();
+  await expect(page.getByRole('option')).toHaveText([
+    'Anthropic · Claude', 'OpenAI · ChatGPT API', 'DeepSeek', 'Moonshot · Kimi', 'Alibaba Cloud · Qwen', 'Google · Gemini',
+  ]);
+  await page.getByRole('option', { name: 'OpenAI · ChatGPT API' }).click();
+  await expect(own.getByRole('textbox', { name: 'Ключ API', exact: true })).toBeEmpty();
+  await expect(own.getByText('Не подключен', { exact: true })).toBeVisible();
+  await expect(own.getByRole('button', { name: 'Использовать для новых анализов' })).toBeDisabled();
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  expect(errors).toEqual([]);
+});
 
 for (const vp of VIEWPORTS) {
   for (const theme of THEMES) {

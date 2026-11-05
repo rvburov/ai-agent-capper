@@ -24,10 +24,11 @@ import anthropic
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.config import default_per_analysis, load_agent_config
+from app.agent.config import config_from_overrides, default_per_analysis
+from app.agent.providers import ProviderId
 from app.core.errors import AppError
 from app.core.security import crypto
-from app.db.models import AiLimit, AppSettings, Notification, User, UserSecret
+from app.db.models import AiConnection, AiLimit, AppSettings, Notification, User, UserSecret
 from app.db.models.admin import BUDGET_ALERT_PCTS
 from app.services.ai_access import Limits, limits_of, usd_text
 from app.services.app_settings import SETTINGS_ROW_ID
@@ -83,9 +84,12 @@ async def _secret(db: AsyncSession, user_id: int) -> UserSecret | None:
 
 
 async def _delete_secret(db: AsyncSession, user_id: int) -> None:
-    """Свой ключ удаляется с сервера: на ключе администратора он не нужен (Р12)."""
+    """При удалении своих ключей или одобренном возврате очищаем все личные подключения."""
     await db.execute(
         delete(UserSecret).where(UserSecret.user_id == user_id, UserSecret.kind == SECRET_KIND)
+    )
+    await db.execute(
+        delete(AiConnection).where(AiConnection.scope == "own", AiConnection.user_id == user_id)
     )
 
 
@@ -136,6 +140,17 @@ def _status(user: User, secret: UserSecret | None, check: KeyCheck | None = None
 
 
 async def own_key_status(db: AsyncSession, user: User) -> OwnKeyStatus:
+    from app.services.provider_connections import active_connection
+
+    connection = await active_connection(db, key_source="own", user_id=user.id)
+    if connection is not None:
+        return OwnKeyStatus(
+            has_key=bool(connection.ciphertext),
+            last4=connection.last4,
+            verified_at=connection.verified_at,
+            last_error=None if connection.verified_at is not None else "ai.key_rejected",
+            mode=user.ai_mode,
+        )
     return _status(user, await _secret(db, user.id))
 
 
@@ -188,7 +203,7 @@ async def save_own_key(
     key = key.strip()
     if not looks_like_key(key):
         raise AppError(400, "ai.key_format")
-    models = (await load_agent_config(db)).models()
+    models = config_from_overrides((await _settings(db, lock=False)).agent_config or {}).models()
     # Соединение с базой не держим, пока идет проверка по сети
     await db.commit()
     check = await check_anthropic_key(key, models=models, http_client=http_client)
@@ -234,7 +249,7 @@ async def check_own_key(
         )
     except crypto.CryptoError:
         raise AppError(409, "ai.no_key") from None
-    models = (await load_agent_config(db)).models()
+    models = config_from_overrides((await _settings(db, lock=False)).agent_config or {}).models()
     await db.commit()
     check = await check_anthropic_key(key, models=models, http_client=http_client)
     if check.result == "unavailable":
@@ -261,9 +276,7 @@ async def delete_own_key(db: AsyncSession, user: User, *, ip: str | None = None)
     новый ключ или администратор не вернет его на ключ администратора. Администратор
     сразу возвращается на ключ администратора."""
     target = await _locked_user(db, user.id)
-    await db.execute(
-        delete(UserSecret).where(UserSecret.user_id == target.id, UserSecret.kind == SECRET_KIND)
-    )
+    await _delete_secret(db, target.id)
     if target.role == "admin" and target.ai_mode == "own":
         target.ai_mode = "shared"
         await _audit_mode(db, actor_id=target.id, target=target, before="own", ip=ip)
@@ -278,17 +291,17 @@ async def set_ai_mode(
     только администратор (сразу, свой ключ при этом удаляется), участник — через
     просьбу (request_return)."""
     target = await _locked_user(db, user.id)
-    secret = await _secret(db, target.id)
+    status = await own_key_status(db, target)
     if mode == target.ai_mode:
-        return _status(target, secret)
+        return status
     if mode == "own":
-        if secret is None or secret.verified_at is None:
+        if not status.has_key or status.verified_at is None:
             raise AppError(409, "ai.no_own_key")
         target.ai_mode = "own"
         if target.role == "admin":
             await _audit_mode(db, actor_id=target.id, target=target, before="shared", ip=ip)
         await db.commit()
-        return _status(target, secret)
+        return await own_key_status(db, target)
     if mode != "shared":
         raise AppError(400, "common.validation")
     if target.role != "admin":
@@ -422,8 +435,8 @@ async def admin_set_ai_mode(
     if target.ai_mode == mode:
         return
     if mode == "own":
-        secret = await _secret(db, target.id)
-        if secret is None or secret.verified_at is None:
+        status = await own_key_status(db, target)
+        if not status.has_key or status.verified_at is None:
             raise AppError(409, "ai.no_own_key")
     limit = await _limit_row(db, target.id)
     limit.return_requested_at = None
@@ -488,23 +501,44 @@ async def _recent_failure(
 
 
 async def report_key_failure(
-    db: AsyncSession, key_source: str, user_id: int | None, code: str
+    db: AsyncSession,
+    key_source: str,
+    user_id: int | None,
+    code: str,
+    *,
+    provider: ProviderId | None = None,
 ) -> list[Notification]:
     """Ключ не сработал на настоящем вызове (ai.key_rejected — ключ отозван или неверный,
-    ai.billing — нет денег или лимит трат). Свой ключ: user_secrets.last_error и
-    уведомление участнику; ключ администратора — уведомление администраторам. После
-    ai.key_rejected ключ считается непроверенным. Одно уведомление — не чаще раза в
-    6 часов. flush; commit — за вызывающим."""
+    ai.billing — нет денег или лимит трат). Меняется только подключение этого вызова;
+    старые ключи Claude обновляются лишь при вызове через прежнее подключение. После
+    ai.key_rejected ключ считается непроверенным. Уведомление участнику или
+    администраторам — не чаще раза в 6 часов. flush; commit — за вызывающим."""
+    from app.services.provider_connections import active_connection
+
     now = utcnow()
     rejected = code == "ai.key_rejected"
     created: list[Notification] = []
+    connection = (
+        await active_connection(db, key_source=key_source, user_id=user_id or 0, provider=provider)
+        if key_source in ("own", "admin")
+        else None
+    )
+    if connection is not None and rejected:
+        connection.verified_at = None
+    external = (
+        connection.provider != "anthropic"
+        if connection is not None
+        else provider not in (None, "anthropic")
+    )
     if key_source == "own" and user_id is not None:
-        secret = await _secret(db, user_id)
+        secret = await _secret(db, user_id) if connection is None and not external else None
         if secret is not None:
             secret.last_error = code[:_LAST_ERROR_LENGTH]
             if rejected:
                 secret.verified_at = None
         variant = None if rejected else "billing"
+        if external:
+            variant = "provider" if rejected else "provider_billing"
         if not await _recent_failure(db, user_id, variant, now - KEY_FAILURE_REPEAT):
             note = await notify(
                 db, user_id=user_id, kind="ai_key_failed", variant=variant, link=KEY_LINK
@@ -513,10 +547,12 @@ async def report_key_failure(
             if note is not None:
                 created.append(note)
     elif key_source == "admin":
-        settings = await _settings(db, lock=False)
-        if rejected:
+        if rejected and connection is None and not external:
+            settings = await _settings(db, lock=False)
             settings.key_verified_at = None
         variant = "admin" if rejected else "admin_billing"
+        if external:
+            variant = "admin_provider" if rejected else "admin_provider_billing"
         for admin_id in await _active_admin_ids(db):
             if await _recent_failure(db, admin_id, variant, now - KEY_FAILURE_REPEAT):
                 continue

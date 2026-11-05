@@ -160,7 +160,7 @@ def cost_usd(price: ModelPrice, usage: Usage) -> Decimal:
         + usage.output_tokens * price.output
     ) / MTOK
     tokens *= long_factor(price, usage.prompt_tokens)
-    if usage.batch:
+    if usage.batch and (":" not in price.model or price.model.startswith("anthropic:")):
         tokens /= 2
     total = tokens + usage.web_searches * price.search_price
     return total.quantize(USD_STEP, rounding=ROUND_HALF_UP)
@@ -276,6 +276,7 @@ async def record_run(
         kind=kind,
         step=step,
         model=model,
+        provider=model.split(":", 1)[0] if ":" in model else "anthropic",
         effort=effort,
         prompt_version=prompt_version,
         schema_version=schema_version,

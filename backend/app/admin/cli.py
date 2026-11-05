@@ -11,6 +11,7 @@ Claude (этап 3):
 
     python -m app.admin.cli agent-config [--set ИМЯ=ЗНАЧЕНИЕ ...] [--reset ИМЯ ...]
     python -m app.admin.cli prices
+    python -m app.admin.cli set-model-price openai:gpt-5.5 --input 2 --output 10
     python -m app.admin.cli agent-smoke [--match ID] [--yes]
     python -m app.admin.cli agent-smoke --only news [--news-model M] [--news-dynamic] \\
         [--news-max-uses N] [--news-no-cache] [--player ID] [--yes]
@@ -66,6 +67,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -79,17 +81,19 @@ from app.admin.terminal import table as _table
 from app.agent import config as agent_config
 from app.agent.client import close_client
 from app.agent.errors import ClaudeStepError
+from app.agent.providers import resolve_model
 from app.agent.runs import list_prices
 from app.core.config import VAPID_SUBJECT
 from app.core.errors import AppError
 from app.core.i18n import t
 from app.core.security.passwords import check_new_password, hash_password_async
 from app.core.vapid import generate_keys as generate_vapid_keys
-from app.db.models import BetLeg, Match, OddsSnapshot, Player, Tournament, User
+from app.db.models import BetLeg, Match, ModelPrice, OddsSnapshot, Player, Tournament, User
 from app.db.session import create_engine, create_sessionmaker, get_session
 from app.ingest import players_link
 from app.ingest.runs import IngestError, update_lock
 from app.ml import elo
+from app.schemas.providers import ProviderModelPrice
 from app.services import (
     access_codes,
     admin_key,
@@ -106,7 +110,9 @@ from app.services import (
     strategy_versions,
 )
 from app.services.app_settings import get_app_settings
+from app.services.audit import write_audit
 from app.services.push import drain as push_drain
+from app.services.sessions import utcnow
 
 _EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 _NAME_MAX_LENGTH = 100
@@ -325,6 +331,84 @@ async def _prices(args: argparse.Namespace) -> None:
     ]
     _say(t("cli.prices.title"))
     _say(_table(header, table))
+
+
+async def _set_model_price(args: argparse.Namespace) -> None:
+    """Публикация тарифа без ключа провайдера; участник затем подключает свой ключ."""
+    reference = str(args.model).strip()
+    try:
+        if ":" not in reference and not reference.startswith("claude-"):
+            raise ValueError("provider namespace required")
+        provider, raw_model = resolve_model(reference)
+        if provider == "anthropic" and not raw_model.startswith("claude-"):
+            raise ValueError("Claude model expected")
+        qualified = raw_model if provider == "anthropic" else f"{provider}:{raw_model}"
+    except ValueError:
+        raise CliError("model_price.model_invalid") from None
+    values: dict[str, Any] = {"model": raw_model, "input": args.input, "output": args.output}
+    optional = (
+        "cache_read",
+        "cache_write_5m",
+        "cache_write_1h",
+        "search_price",
+        "long_input_threshold",
+        "long_multiplier",
+    )
+    for name in optional:
+        if getattr(args, name) is not None:
+            values[name] = getattr(args, name)
+    try:
+        # Проверяем аргументы до обращения к базе. Отсутствие части новой ступени цены —
+        # ошибка, а не неявное изменение старого порога.
+        ProviderModelPrice.model_validate(values)
+    except ValidationError:
+        raise CliError("model_price.invalid") from None
+    async with get_session() as db:
+        previous = await db.scalar(
+            select(ModelPrice)
+            .where(ModelPrice.model == qualified)
+            .order_by(ModelPrice.valid_from.desc())
+            .limit(1)
+        )
+        if previous is not None:
+            for name in optional:
+                if name not in values:
+                    values[name] = getattr(previous, name)
+        price = ProviderModelPrice.model_validate(values)
+        db.add(
+            ModelPrice(
+                model=qualified,
+                valid_from=utcnow(),
+                input=price.input,
+                output=price.output,
+                cache_read=price.cache_read,
+                cache_write_5m=price.cache_write_5m,
+                cache_write_1h=price.cache_write_1h,
+                search_price=price.search_price,
+                long_input_threshold=price.long_input_threshold,
+                long_multiplier=price.long_multiplier,
+            )
+        )
+        await write_audit(
+            db,
+            action="agent_config_change",
+            actor_id=None,
+            details={
+                "provider": provider,
+                "model": qualified,
+                "tariff": price.model_dump(mode="json"),
+            },
+        )
+        await db.commit()
+    _say(
+        t(
+            "cli.model_price.saved",
+            model=qualified,
+            input=f"{price.input:f}",
+            output=f"{price.output:f}",
+            search=f"{price.search_price:f}",
+        )
+    )
 
 
 # --- проверка конвейера на живом ключе (этап 3) ---
@@ -1225,6 +1309,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     prices = command("prices", "prices")
     prices.set_defaults(handler=_prices)
+
+    price = command("set-model-price", "set_model_price")
+    price.add_argument("model", help=t("cli.help.model_price_model"))
+    price.add_argument("--input", required=True, help=t("cli.help.model_price_input"))
+    price.add_argument("--output", required=True, help=t("cli.help.model_price_output"))
+    for flag in ("cache-read", "cache-write-5m", "cache-write-1h", "search-price"):
+        price.add_argument("--" + flag, help=t("cli.help.model_price_" + flag.replace("-", "_")))
+    price.add_argument(
+        "--long-input-threshold", help=t("cli.help.model_price_long_input_threshold")
+    )
+    price.add_argument("--long-multiplier", help=t("cli.help.model_price_long_multiplier"))
+    price.set_defaults(handler=_set_model_price)
 
     smoke = command("agent-smoke", "agent_smoke")
     smoke.add_argument("--match", type=int, help=t("cli.help.agent_smoke_match"))

@@ -1990,6 +1990,7 @@
     });
   }
   PANELS.key = () => [
+    UI.aiProviders.previewLink('admin'),
     h('div', { class: 'grid' },
       h('div', { class: 'col-6 adm-col' }, keyCard()),
       h('div', { class: 'col-6 adm-col' }, budgetEditCard())),

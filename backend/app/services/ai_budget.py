@@ -32,7 +32,16 @@ from app.agent.config import default_per_analysis, load_agent_config
 from app.core.errors import AppError
 from app.core.ratelimit import RateRule, hit_ip_limit
 from app.core.redis import redis_key
-from app.db.models import DEFAULT_TZ, AgentRun, AiLimit, Analysis, AppSettings, User, UserSecret
+from app.db.models import (
+    DEFAULT_TZ,
+    AgentRun,
+    AiConnection,
+    AiLimit,
+    Analysis,
+    AppSettings,
+    User,
+    UserSecret,
+)
 from app.schemas.admin import LimitOut
 from app.schemas.ai import (
     AdminBudgetOut,
@@ -410,13 +419,18 @@ async def update_budget(
 
 
 async def admin_key_info(db: AsyncSession) -> AdminKeyOut:
+    from app.services.provider_connections import active_connection
+
     settings = await _settings(db)
+    selected = await active_connection(db, key_source="admin", user_id=0)
     users = await db.scalar(
         select(func.count())
         .select_from(User)
         .where(User.status == "active", User.ai_mode == "shared")
     )
-    if settings.anthropic_key_enc is None:
+    if selected is not None:
+        status = "ok" if selected.verified_at is not None else "unverified"
+    elif settings.anthropic_key_enc is None:
         status = "missing"
     elif settings.key_verified_at is None:
         status = "unverified"
@@ -424,8 +438,14 @@ async def admin_key_info(db: AsyncSession) -> AdminKeyOut:
         status = "ok"
     return AdminKeyOut(
         status=status,  # type: ignore[arg-type]
-        last4=settings.key_last4 if settings.anthropic_key_enc is not None else None,
-        verified_at=settings.key_verified_at,
+        last4=(
+            selected.last4
+            if selected is not None
+            else settings.key_last4
+            if settings.anthropic_key_enc is not None
+            else None
+        ),
+        verified_at=selected.verified_at if selected is not None else settings.key_verified_at,
         users_on_key=int(users or 0),
     )
 
@@ -445,7 +465,9 @@ async def replace_admin_key(
     key = key.strip()
     if not looks_like_key(key):
         raise AppError(400, "ai.key_format")
-    models = (await load_agent_config(db)).models()
+    from app.agent.config import config_from_overrides
+
+    models = config_from_overrides((await _settings(db)).agent_config or {}).models()
     # Код 2FA — до запросов к Anthropic (как в брифе и макете): иначе с угнанного сеанса
     # можно проверять чужие ключи без телефона администратора. Принятый код фиксируем
     # сразу: соединение с базой не держим, пока идет проверка по сети
@@ -517,6 +539,23 @@ async def _member_rows(db: AsyncSession, users: list[User]) -> list[MemberLimitO
             )
         ).all()
     }
+    # Новый активный личный ключ важнее старого секрета Claude, даже если уже отозван.
+    # Читаем только маску: шифротекст и данные настройки администратору не нужны.
+    last4.update(
+        {
+            uid: value
+            for uid, value in (
+                await db.execute(
+                    select(AiConnection.user_id, AiConnection.last4).where(
+                        AiConnection.scope == "own",
+                        AiConnection.user_id.in_(ids),
+                        AiConnection.active,
+                    )
+                )
+            ).all()
+            if uid is not None
+        }
+    )
     started: dict[int, list[datetime]] = {}
     for uid, at in (
         await db.execute(

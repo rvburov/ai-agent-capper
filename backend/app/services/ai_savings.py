@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent import batches
 from app.agent.config import AgentConfig
 from app.agent.errors import ClaudeStepError
+from app.agent.providers import PROVIDERS
 from app.agent.runs import USD_STEP, price_for
 from app.db.models import AgentRun, StrategyVersion, User
 from app.schemas.ai import (
@@ -231,7 +232,8 @@ async def savings(
                 days_in_month=days_in_month,
             )
         )
-    items.append(await _postmortem_saving(db, user, config, start, end))
+    if PROVIDERS[config.provider].supports_batch:
+        items.append(await _postmortem_saving(db, user, config, start, end))
     items.append(
         SavingOut(
             kind="cache",

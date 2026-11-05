@@ -19,6 +19,7 @@ import weakref
 
 import anthropic
 
+from app.agent.providers import ProviderKey
 from app.core.config import get_settings
 
 BASE_URL = "https://api.anthropic.com"
@@ -27,26 +28,42 @@ MAX_RETRIES = 2
 _PLACEHOLDER_KEY = "unset"
 
 # Общий клиент каждого цикла событий; запись пропадает вместе с циклом
-_clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, anthropic.AsyncAnthropic] = (
-    weakref.WeakKeyDictionary()
-)
+_clients: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[tuple[str, str | None], anthropic.AsyncAnthropic]
+] = weakref.WeakKeyDictionary()
 _test_http_client: anthropic.DefaultAsyncHttpxClient | None = None
 _test_max_retries: int = 0
 
 
-def _base_client() -> anthropic.AsyncAnthropic:
+def _base_client(key: str) -> anthropic.AsyncAnthropic:
     """Общий клиент текущего цикла событий (вне цикла — RuntimeError)."""
     loop = asyncio.get_running_loop()
-    client = _clients.get(loop)
+    provider = key.provider if isinstance(key, ProviderKey) else "anthropic"
+    endpoint = key.endpoint if isinstance(key, ProviderKey) else None
+    if endpoint is None and provider != "anthropic":
+        endpoint = get_settings().provider_endpoints.get(provider)
+    pools = _clients.setdefault(loop, {})
+    identity = (provider, endpoint)
+    client = pools.get(identity)
     if client is None or client.is_closed():
         testing = _test_http_client is not None
+        if _test_http_client is not None:
+            http_client = _test_http_client
+        elif provider != "anthropic":
+            from app.agent.provider_transport import ProviderTransport
+
+            http_client = anthropic.DefaultAsyncHttpxClient(
+                transport=ProviderTransport(provider, endpoint=endpoint)
+            )
+        else:
+            http_client = anthropic.DefaultAsyncHttpxClient()
         client = anthropic.AsyncAnthropic(
             api_key=_PLACEHOLDER_KEY,
             base_url=get_settings().anthropic_base_url or BASE_URL,
-            http_client=_test_http_client or anthropic.DefaultAsyncHttpxClient(),
+            http_client=http_client,
             max_retries=_test_max_retries if testing else MAX_RETRIES,
         )
-        _clients[loop] = client
+        pools[identity] = client
     return client
 
 
@@ -56,7 +73,7 @@ def client_for(key: str, *, timeout: float | anthropic.Timeout) -> anthropic.Asy
     его из окружения."""
     if not key or key == _PLACEHOLDER_KEY:
         raise ValueError("empty Claude API key")
-    return _base_client().with_options(api_key=key, timeout=timeout)
+    return _base_client(key).with_options(api_key=key, timeout=timeout)
 
 
 def set_http_client_for_tests(
@@ -74,6 +91,7 @@ def set_http_client_for_tests(
 async def close_client() -> None:
     """Закрывает пул соединений текущего цикла событий (конец команды терминала,
     остановка воркера или API). http_client тестов не закрывается: его закрывает тест."""
-    client = _clients.pop(asyncio.get_running_loop(), None)
-    if client is not None and _test_http_client is None:
-        await client.close()
+    clients = _clients.pop(asyncio.get_running_loop(), {})
+    if _test_http_client is None:
+        for client in clients.values():
+            await client.close()

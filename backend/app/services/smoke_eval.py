@@ -80,9 +80,8 @@ KIND = "smoke"
 SPLIT = "test"
 # Матчи раньше даты среза знаний модели: модель могла их видеть (проба, не приемка)
 SEEN_SPLIT = "train"
-# Первый день после даты среза знаний модели анализа (Opus 5.5 — июнь 2026). Для модели
-# не из списка берется DEFAULT_SAFE_SINCE: при смене модели анализа сверьте дату среза с
-# документацией Anthropic и допишите сюда
+# Первый день после известного среза знаний. Для неизвестных моделей split всегда
+# train: дата по умолчанию служит только ориентиром интерфейса, а не доказательством среза.
 SAFE_SINCE = {"claude-opus-5-5": date(2026, 7, 1)}
 DEFAULT_SAFE_SINCE = date(2026, 7, 1)
 # Приемка — на 40 событиях (PLAN.md, этап 3); меньше — пробный прогон
@@ -122,7 +121,9 @@ def safe_since(model: str) -> date:
 def split_for(since: date, model: str) -> str:
     """test — все события после даты среза знаний модели, иначе train (модель могла их
     видеть, это не проверка)."""
-    return SPLIT if since >= safe_since(model) else SEEN_SPLIT
+    # Дату среза новой внешней модели нельзя выводить из названия или даты запроса.
+    # Без известного среза прогон исследовательский, а не доказательство на отложенных данных.
+    return SPLIT if model in SAFE_SINCE and since >= safe_since(model) else SEEN_SPLIT
 
 
 def eval_set_name(since: date, count: int, split: str = SPLIT) -> str:
@@ -320,7 +321,7 @@ def estimate(
             + config.estimate_analysis_output_tokens * price.output
         )
         / MTOK
-        / 2
+        / (2 if config.provider == "anthropic" else 1)
     )
     worst = Decimal(0)
     for event in events:
@@ -389,7 +390,10 @@ async def submit(
     ClaudeStepError, строка — status = failed (ничего не потрачено)."""
     requests = [batch_request(run.id, event, prompt, config) for event in events]
     try:
-        batch = await batches.create_batch(client, requests)
+        if config.provider == "anthropic":
+            batch = await batches.create_batch(client, requests)
+        else:
+            batch = await batches.create_batch(client, requests, eval_run_id=run.id)
     except ClaudeStepError as exc:
         run.metrics = {**run.metrics, "status": FAILED, "error": exc.journal_detail}
         await db.commit()

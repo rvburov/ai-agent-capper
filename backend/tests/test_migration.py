@@ -24,6 +24,7 @@ from contextlib import asynccontextmanager
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
@@ -52,6 +53,7 @@ EXPECTED_TABLES = {
     "login_events",
     "access_codes",
     "user_secrets",
+    "ai_connections",
     "app_settings",
     "ai_limits",
     "notifications",
@@ -85,6 +87,7 @@ EXPECTED_TABLES = {
     "play_limits",
     "data_uploads",
     "batch_jobs",
+    "provider_batches",
     "postmortems",
     "eval_sets",
     "eval_set_items",
@@ -105,7 +108,7 @@ async def test_all_tables_exist(engine: AsyncEngine) -> None:
         extension = (
             await conn.execute(text("SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'"))
         ).scalar()
-    assert len(EXPECTED_TABLES) == 46
+    assert len(EXPECTED_TABLES) == 48
     assert names == EXPECTED_TABLES | {"alembic_version"}
     assert set(Base.metadata.tables) == EXPECTED_TABLES
     assert extension == 1
@@ -1456,5 +1459,157 @@ async def test_new_markets_migration(settings: Settings) -> None:
                 )
                 assert not {"express_markets", "markets_notified"} & columns
                 await conn.run_sync(run_alembic_upgrade, "head")
+        finally:
+            await engine.dispose()
+
+
+async def _legacy_provider_rows(conn: AsyncConnection) -> dict[str, list[tuple[Any, ...]]]:
+    queries = {
+        "settings": "SELECT anthropic_key_enc, key_version, key_last4 FROM app_settings",
+        "own_key": "SELECT user_id, ciphertext, key_version, last4 FROM user_secrets",
+        "analysis": "SELECT user_id, input_text, key_source, cost_usd FROM analyses ORDER BY id",
+        "runs": "SELECT user_id, model, cost_usd FROM agent_runs ORDER BY id",
+        "prices": "SELECT model, input, output FROM model_prices ORDER BY model, valid_from",
+    }
+    return {
+        name: [tuple(row) for row in (await conn.execute(text(sql))).all()]
+        for name, sql in queries.items()
+    }
+
+
+async def test_provider_migrations_keep_legacy_data_and_roundtrip(settings: Settings) -> None:
+    """0014 → 0017: ключи и история Claude не меняются; откат и повторное обновление
+    сохраняют прежние данные. Владельцы новых ключей защищены CHECK и UNIQUE."""
+    async with _temp_database(settings, "providers") as url:
+        engine = create_engine(url)
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(run_alembic_upgrade, "0014")
+                await conn.execute(text("INSERT INTO users (email) VALUES ('m@example.com')"))
+                await conn.execute(
+                    text(
+                        "UPDATE app_settings SET anthropic_key_enc = decode('010203', 'hex'),"
+                        " key_version = 1, key_last4 = 'OLD1'"
+                    )
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO user_secrets (user_id, kind, ciphertext, key_version, last4)"
+                        " VALUES (1, 'anthropic_key', decode('040506', 'hex'), 1, 'OWN1')"
+                    )
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO analyses (user_id, input_text, status, key_source, cost_usd)"
+                        " VALUES (1, 'legacy analysis', 'done', 'admin', 0.12)"
+                    )
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO agent_runs (user_id, analysis_id, key_source, kind, model,"
+                        " cost_usd) VALUES (1, 1, 'admin', 'analysis', 'claude-opus-5-5', 0.12)"
+                    )
+                )
+                before = await _legacy_provider_rows(conn)
+            async with engine.begin() as conn:
+                await conn.run_sync(run_alembic_upgrade, "head")
+                assert await _legacy_provider_rows(conn) == before
+                assert await conn.scalar(text("SELECT provider FROM analyses")) == "anthropic"
+                assert await conn.scalar(text("SELECT provider FROM agent_runs")) == "anthropic"
+                assert await conn.scalar(text("SELECT count(*) FROM ai_connections")) == 0
+                await conn.execute(
+                    text(
+                        "INSERT INTO ai_connections (scope, user_id, provider, ciphertext,"
+                        " key_version, last4, active) VALUES"
+                        " ('own', 1, 'openai', decode('aa', 'hex'), 1, 'NEW1', true),"
+                        " ('own', 1, 'kimi', decode('bb', 'hex'), 1, 'NEW2', false),"
+                        " ('admin', NULL, 'openai', decode('cc', 'hex'), 1, 'NEW3', true)"
+                    )
+                )
+                insert = (
+                    "INSERT INTO ai_connections (scope, user_id, provider, ciphertext,"
+                    " key_version, last4, active) VALUES"
+                )
+                assert await _refused(
+                    conn, insert + " ('own', 1, 'openai', decode('dd', 'hex'), 1, 'BAD1', false)"
+                )
+                assert await _refused(
+                    conn, insert + " ('own', 1, 'qwen', decode('dd', 'hex'), 1, 'BAD2', true)"
+                )
+                assert await _refused(
+                    conn, insert + " ('admin', 1, 'qwen', decode('dd', 'hex'), 1, 'BAD3', false)"
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO provider_batches (id, provider, state)"
+                        " VALUES ('synthetic-batch', 'openai', '{\"entries\": []}')"
+                    )
+                )
+            async with engine.begin() as conn:
+                await conn.run_sync(_alembic_downgrade, "0014")
+                assert await _legacy_provider_rows(conn) == before
+                assert not {"ai_connections", "provider_batches"} & await conn.run_sync(
+                    _table_names
+                )
+                columns = await conn.run_sync(
+                    lambda sync: {
+                        column["name"] for column in inspect(sync).get_columns("analyses")
+                    }
+                )
+                assert "provider" not in columns
+            async with engine.begin() as conn:
+                await conn.run_sync(run_alembic_upgrade, "head")
+                assert await _legacy_provider_rows(conn) == before
+                assert await conn.scalar(text("SELECT provider FROM analyses")) == "anthropic"
+                assert await conn.scalar(text("SELECT count(*) FROM ai_connections")) == 0
+                assert await conn.scalar(text("SELECT count(*) FROM provider_batches")) == 0
+        finally:
+            await engine.dispose()
+
+
+@pytest.mark.parametrize("foreign", ["provider", "qualified_model", "long_model"])
+async def test_provider_downgrade_refuses_to_erase_foreign_history(
+    settings: Settings, foreign: str
+) -> None:
+    """Неподдерживаемая старым приложением история блокирует откат целиком, без потери
+    колонок, обрезания модели или удаления уже сохраненной очереди."""
+    model = "openai:gpt-5.5" if foreign == "qualified_model" else "claude-opus-5-5"
+    if foreign == "long_model":
+        model = "claude-" + "a" * 121
+    provider = "openai" if foreign == "provider" else "anthropic"
+    async with _temp_database(settings, "providers_guard") as url:
+        engine = create_engine(url)
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(run_alembic_upgrade, "head")
+                await conn.execute(text("INSERT INTO users (email) VALUES ('m@example.com')"))
+                await conn.execute(
+                    text(
+                        "INSERT INTO analyses (user_id, input_text, provider)"
+                        " VALUES (1, 'must survive', :provider)"
+                    ),
+                    {"provider": provider},
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO agent_runs (user_id, analysis_id, key_source, kind, model)"
+                        " VALUES (1, 1, 'admin', 'analysis', :model)"
+                    ),
+                    {"model": model},
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO provider_batches (id, provider, state)"
+                        " VALUES ('must-survive', 'openai', '{\"entries\": []}')"
+                    )
+                )
+            with pytest.raises(RuntimeError, match="provider"):
+                async with engine.begin() as conn:
+                    await conn.run_sync(_alembic_downgrade, "0014")
+            async with engine.connect() as conn:
+                assert await conn.scalar(text("SELECT version_num FROM alembic_version")) == "0017"
+                assert await conn.scalar(text("SELECT provider FROM analyses")) == provider
+                assert await conn.scalar(text("SELECT model FROM agent_runs")) == model
+                assert await conn.scalar(text("SELECT id FROM provider_batches")) == "must-survive"
         finally:
             await engine.dispose()

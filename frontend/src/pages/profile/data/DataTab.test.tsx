@@ -66,7 +66,7 @@ describe('Кабинет: данные', () => {
     expect(within(who).getByText(/Ваши ставки, банк, стратегию и анализы — только просмотр: изменить ничего не может/)).toBeInTheDocument();
     expect(within(who).getByText(/Каждый просмотр записывается в журнал администратора/)).toBeInTheDocument();
     expect(within(who).getByText('Другие участники')).toBeInTheDocument();
-    expect(within(who).getByText('Пароль, коды 2FA, резервные коды и ключ Claude.')).toBeInTheDocument();
+    expect(within(who).getByText('Пароль, коды 2FA, резервные коды и ключ ИИ.')).toBeInTheDocument();
     expect(within(who).getByText(/Это правило есть в условиях при регистрации/)).toBeInTheDocument();
     // дату и экран просмотра участнику не показываем
     expect(within(who).queryByText(/Последний просмотр/)).toBeNull();
@@ -112,7 +112,7 @@ describe('Кабинет: данные', () => {
     expect(await within(exportCard).findByText('3 букмекера, из них скрыто 1')).toBeInTheDocument();
     expect(within(exportCard).getByText('9 событий')).toBeInTheDocument();
     expect(within(exportCard).getByText('128 · токены и стоимость')).toBeInTheDocument();
-    expect(within(exportCard).getByText('без паролей, кодов 2FA и ключей Claude')).toBeInTheDocument();
+    expect(within(exportCard).getByText('без паролей, кодов 2FA и ключей API')).toBeInTheDocument();
     await user.click(within(exportCard).getByRole('button', { name: 'Скачать JSON' }));
     expect(await screen.findByText('Скачивание началось: capper-export-2026-10-14.json')).toBeInTheDocument();
     await user.click(within(exportCard).getByRole('button', { name: 'Скачать CSV (ZIP)' }));
@@ -255,7 +255,7 @@ describe('Кабинет: данные', () => {
     expect(within(sources).getByText(/только на atptour\.com, сайтах турниров Большого шлема/)).toBeInTheDocument();
     // как в макете: до какого месяца копия архива и какая модель ищет новости
     expect(within(sources).getByText(/\(копия архива, по май 2026; CC BY-NC-SA 4\.0\)/)).toBeInTheDocument();
-    expect(within(sources).getByText(/^Ищет Claude \(Sonnet 5\.5\) перед анализом/)).toBeInTheDocument();
+    expect(within(sources).getByText(/^Выбранная модель ИИ ищет новости перед анализом/)).toBeInTheDocument();
     expect(within(sources).getByText(/эталона \(Pinnacle → Betfair → средний по рынку\)/)).toBeInTheDocument();
   });
 });

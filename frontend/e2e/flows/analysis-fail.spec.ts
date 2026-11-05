@@ -20,12 +20,12 @@ test('сбой шага Claude → «Перезапустить с этого ш
     await expect(page).toHaveURL(/\/analysis\/\d+$/);
     const banner = page.getByRole('alert').filter({ hasText: 'Анализ остановлен на шаге' });
     await expect(banner).toBeVisible({ timeout: 30_000 });
-    await expect(banner).toContainText(/Анализ остановлен на шаге 7 из 9 «Claude: (Синнер — Руне|Джокович — Рублев)»/);
-    await expect(banner).toContainText('Claude сейчас перегружен');
+    await expect(banner).toContainText(/Анализ остановлен на шаге 7 из 9 «ИИ: (Синнер — Руне|Джокович — Рублев)»/);
+    await expect(banner).toContainText('ИИ сейчас перегружен');
     await expect(banner).toContainText('Уже выполненные шаги повторно не оплачиваются');
     await expect(page.getByRole('heading', { level: 2, name: 'Анализ 2 матчей остановлен' })).toBeVisible();
     const steps = page.getByRole('list', { name: 'Шаги анализа' });
-    await expect(steps.getByText(/^Не выполнен: Claude сейчас перегружен/)).toBeVisible();
+    await expect(steps.getByText(/^Не выполнен: ИИ сейчас перегружен/)).toBeVisible();
     await expectNoHorizontalScroll(page);
 
     await resetFake();

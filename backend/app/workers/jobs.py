@@ -68,15 +68,17 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import anthropic
 import structlog
 from arq import Retry
 from redis.asyncio import Redis
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.agent import batches
+from app.agent import batches, provider_batches
 from app.agent.client import client_for
 from app.agent.errors import ClaudeStepError
+from app.agent.providers import ProviderId
 from app.core.config import get_settings
 from app.core.formatting import format_moment
 from app.core.redis import create_redis
@@ -509,34 +511,40 @@ async def collect_all(db: AsyncSession) -> dict[str, Any]:
         "attached": 0,
         "lessons": {},
     }
+    summary["provider_payloads_pruned"] = await provider_batches.prune(db)
     summary["quick_reaped"] = len(await lesson_quick.reap_stuck(db))
-    stale = await db.scalar(
-        select(func.count())
-        .select_from(BatchJob)
-        .where(
-            BatchJob.status == batches.PENDING,
-            BatchJob.created_at < datetime.now(UTC) - batches.PENDING_STALE,
+    stale_jobs = list(
+        await db.scalars(
+            select(BatchJob).where(
+                BatchJob.status == batches.PENDING,
+                BatchJob.created_at < datetime.now(UTC) - batches.PENDING_STALE,
+            )
         )
     )
-    submitted = await db.scalar(
-        select(func.count()).select_from(BatchJob).where(BatchJob.status == batches.SUBMITTED)
-    )
-    client = None
-    key_error: str | None = None
-    if stale or submitted:
+    clients: dict[ProviderId, anthropic.AsyncAnthropic | None] = {}
+    key_errors: dict[ProviderId, str] = {}
+
+    async def batch_client(provider: ProviderId) -> anthropic.AsyncAnthropic | None:
+        if provider in clients:
+            return clients[provider]
         try:
-            key = await key_for(db, key_source="admin", user_id=0)
-            client = client_for(key, timeout=BATCH_TIMEOUT_S)
+            key = await key_for(db, key_source="admin", user_id=0, provider=provider)
+            clients[provider] = client_for(key, timeout=BATCH_TIMEOUT_S)
         except ClaudeStepError as exc:
-            key_error = exc.code
+            key_errors[provider] = exc.code
+            clients[provider] = None
         await db.commit()
-    failed, attached = await batches.reap_pending(db, client=client)
-    for job_id in failed:
-        job = await db.get(BatchJob, job_id)
-        if job is not None:
-            await _release(db, job, "not_sent")
-            summary["failed_sends"] += 1
-    summary["attached"] = len(attached)
+        return clients[provider]
+
+    for provider in sorted({batches.job_provider(job) for job in stale_jobs}):
+        client = await batch_client(provider)
+        failed, attached = await batches.reap_pending(db, client=client, provider=provider)
+        for job_id in failed:
+            job = await db.get(BatchJob, job_id)
+            if job is not None:
+                await _release(db, job, "not_sent")
+                summary["failed_sends"] += 1
+        summary["attached"] += len(attached)
     jobs = list(
         await db.scalars(
             select(BatchJob).where(BatchJob.status == batches.SUBMITTED).order_by(BatchJob.id)
@@ -545,11 +553,13 @@ async def collect_all(db: AsyncSession) -> dict[str, Any]:
     await db.commit()
     if not jobs:
         return summary
-    if client is None:
-        return {**summary, "skipped": key_error or "ai.no_admin_key"}
     touched: set[int] = set()
     for job in jobs:
         try:
+            client = await batch_client(batches.job_provider(job))
+            if client is None:
+                summary["skipped"] = key_errors.get(batches.job_provider(job), "ai.no_admin_key")
+                continue
             if job.kind == "postmortem":
                 collected, lessons_touched = await postmortems.collect(db, client, job)
                 touched |= lessons_touched

@@ -64,7 +64,7 @@ test('текст из двух матчей → разбор → анализ �
   await page.getByRole('button', { name: 'Показать шаги' }).click();
   const steps = page.getByRole('list', { name: 'Шаги анализа' });
   await expect(steps.getByRole('listitem')).toHaveCount(9);
-  await expect(steps.getByText('Claude: Синнер — Руне')).toBeVisible();
+  await expect(steps.getByText('ИИ: Синнер — Руне')).toBeVisible();
 
   // Карточки матчей: вероятности по рынкам с моделью, Claude и рынком
   const table = page.getByRole('table', { name: 'Вероятности и валуй по рынкам: Синнер — Руне' });

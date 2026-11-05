@@ -1478,6 +1478,7 @@
     if (view === 'admin') main = mode === 'admin' ? (isAdmin() ? adminOwnerCard() : adminKeyCard()) : returnCard();
     else main = mode === 'own' && k && !st.keyReplace ? ownKeyCard() : ownSetupCard();
     return h('div', { class: 'profile-panel' },
+      UI.aiProviders.previewLink('own'),
       isAdmin() && UI.callout('accent', 'admin', h('div', { class: 'row-between', style: 'gap:6px 12px' },
         h('span', { style: 'min-width:0;flex:1 1 280px' }, h('b', null, 'Вы администратор: '), 'ваш ключ — это ключ администратора, им управляют в «Администрирование → Ключ и бюджет».'),
         h('a', { class: 'profile-strong-link', href: '#admin-key' }, 'Открыть'))),

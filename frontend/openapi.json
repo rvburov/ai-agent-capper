@@ -3102,6 +3102,425 @@
         }
       }
     },
+    "/api/me/ai-providers": {
+      "get": {
+        "tags": [
+          "ai-providers"
+        ],
+        "summary": "Get Own Providers",
+        "operationId": "get_own_providers_api_me_ai_providers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConnectionsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Ошибка: {error: {code, message}}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/ai-providers/{provider}": {
+      "put": {
+        "tags": [
+          "ai-providers"
+        ],
+        "summary": "Save Own Provider",
+        "operationId": "save_own_provider_api_me_ai_providers__provider__put",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "anthropic",
+                "openai",
+                "deepseek",
+                "kimi",
+                "qwen",
+                "gemini"
+              ],
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderSaveIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConnectionsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Ошибка: {error: {code, message}}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "ai-providers"
+        ],
+        "summary": "Delete Own Provider",
+        "operationId": "delete_own_provider_api_me_ai_providers__provider__delete",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "anthropic",
+                "openai",
+                "deepseek",
+                "kimi",
+                "qwen",
+                "gemini"
+              ],
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConnectionsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Ошибка: {error: {code, message}}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/ai-providers/{provider}/activate": {
+      "post": {
+        "tags": [
+          "ai-providers"
+        ],
+        "summary": "Activate Own Provider",
+        "operationId": "activate_own_provider_api_me_ai_providers__provider__activate_post",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "anthropic",
+                "openai",
+                "deepseek",
+                "kimi",
+                "qwen",
+                "gemini"
+              ],
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ProviderConfirmIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConnectionsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Ошибка: {error: {code, message}}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ai/providers": {
+      "get": {
+        "tags": [
+          "ai-providers",
+          "ai-providers"
+        ],
+        "summary": "Get Admin Providers",
+        "operationId": "get_admin_providers_api_admin_ai_providers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConnectionsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Ошибка: {error: {code, message}}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ai/providers/{provider}": {
+      "put": {
+        "tags": [
+          "ai-providers",
+          "ai-providers"
+        ],
+        "summary": "Save Admin Provider",
+        "operationId": "save_admin_provider_api_admin_ai_providers__provider__put",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "anthropic",
+                "openai",
+                "deepseek",
+                "kimi",
+                "qwen",
+                "gemini"
+              ],
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderSaveIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConnectionsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Ошибка: {error: {code, message}}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "ai-providers",
+          "ai-providers"
+        ],
+        "summary": "Delete Admin Provider",
+        "operationId": "delete_admin_provider_api_admin_ai_providers__provider__delete",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "anthropic",
+                "openai",
+                "deepseek",
+                "kimi",
+                "qwen",
+                "gemini"
+              ],
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderConfirmIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConnectionsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Ошибка: {error: {code, message}}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ai/providers/{provider}/activate": {
+      "post": {
+        "tags": [
+          "ai-providers",
+          "ai-providers"
+        ],
+        "summary": "Activate Admin Provider",
+        "operationId": "activate_admin_provider_api_admin_ai_providers__provider__activate_post",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "anthropic",
+                "openai",
+                "deepseek",
+                "kimi",
+                "qwen",
+                "gemini"
+              ],
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderConfirmIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConnectionsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Ошибка: {error: {code, message}}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/ai/key": {
       "get": {
         "tags": [
@@ -25556,6 +25975,605 @@
         ],
         "title": "ProgressEventOut",
         "description": "Событие потока SSE GET /analyses/{id}/events (поле data)."
+      },
+      "ProviderConfirmIn": {
+        "properties": {
+          "totp_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totp Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProviderConfirmIn"
+      },
+      "ProviderConnectionsOut": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "own"
+            ],
+            "title": "Scope"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "shared",
+              "own"
+            ],
+            "title": "Mode"
+          },
+          "active_provider": {
+            "type": "string",
+            "enum": [
+              "anthropic",
+              "openai",
+              "deepseek",
+              "kimi",
+              "qwen",
+              "gemini"
+            ],
+            "title": "Active Provider"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderStateOut"
+            },
+            "type": "array",
+            "title": "Connections"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scope",
+          "mode",
+          "active_provider",
+          "connections"
+        ],
+        "title": "ProviderConnectionsOut"
+      },
+      "ProviderModelPrice-Input": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+            "title": "Model"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,11}0*$)\\d{0,6}\\.\\d{0,4}0*$)"
+              }
+            ],
+            "title": "Input"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,11}0*$)\\d{0,6}\\.\\d{0,4}0*$)"
+              }
+            ],
+            "title": "Output"
+          },
+          "cache_read": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,11}0*$)\\d{0,6}\\.\\d{0,4}0*$)"
+              }
+            ],
+            "title": "Cache Read",
+            "default": "0"
+          },
+          "cache_write_5m": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,11}0*$)\\d{0,6}\\.\\d{0,4}0*$)"
+              }
+            ],
+            "title": "Cache Write 5M",
+            "default": "0"
+          },
+          "cache_write_1h": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,11}0*$)\\d{0,6}\\.\\d{0,4}0*$)"
+              }
+            ],
+            "title": "Cache Write 1H",
+            "default": "0"
+          },
+          "search_price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,11}0*$)\\d{0,6}\\.\\d{0,4}0*$)"
+              }
+            ],
+            "title": "Search Price",
+            "default": "0"
+          },
+          "long_input_threshold": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Long Input Threshold"
+          },
+          "long_multiplier": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 99.99,
+                "minimum": 1.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d{0,2}0*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Long Multiplier"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model",
+          "input",
+          "output"
+        ],
+        "title": "ProviderModelPrice",
+        "description": "Тариф конкретной модели: доллары за миллион токенов и за один поиск."
+      },
+      "ProviderModelPrice-Output": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+            "title": "Model"
+          },
+          "input": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,11}0*$)\\d{0,6}\\.\\d{0,4}0*$)",
+            "title": "Input"
+          },
+          "output": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,11}0*$)\\d{0,6}\\.\\d{0,4}0*$)",
+            "title": "Output"
+          },
+          "cache_read": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,11}0*$)\\d{0,6}\\.\\d{0,4}0*$)",
+            "title": "Cache Read",
+            "default": "0"
+          },
+          "cache_write_5m": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,11}0*$)\\d{0,6}\\.\\d{0,4}0*$)",
+            "title": "Cache Write 5M",
+            "default": "0"
+          },
+          "cache_write_1h": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,11}0*$)\\d{0,6}\\.\\d{0,4}0*$)",
+            "title": "Cache Write 1H",
+            "default": "0"
+          },
+          "search_price": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,11}0*$)\\d{0,6}\\.\\d{0,4}0*$)",
+            "title": "Search Price",
+            "default": "0"
+          },
+          "long_input_threshold": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Long Input Threshold"
+          },
+          "long_multiplier": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d{0,2}0*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Long Multiplier"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model",
+          "input",
+          "output"
+        ],
+        "title": "ProviderModelPrice",
+        "description": "Тариф конкретной модели: доллары за миллион токенов и за один поиск."
+      },
+      "ProviderModels": {
+        "properties": {
+          "parse_model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+            "title": "Parse Model"
+          },
+          "news_model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+            "title": "News Model"
+          },
+          "analysis_model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+            "title": "Analysis Model"
+          },
+          "postmortem_model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postmortem Model"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "parse_model",
+          "news_model",
+          "analysis_model"
+        ],
+        "title": "ProviderModels"
+      },
+      "ProviderSaveIn": {
+        "properties": {
+          "key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 16,
+                "pattern": "^[!-~]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ProviderSettings-Input"
+          },
+          "totp_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totp Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "settings"
+        ],
+        "title": "ProviderSaveIn"
+      },
+      "ProviderSettings-Input": {
+        "properties": {
+          "parse_model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+            "title": "Parse Model"
+          },
+          "news_model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+            "title": "News Model"
+          },
+          "analysis_model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+            "title": "Analysis Model"
+          },
+          "postmortem_model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postmortem Model"
+          },
+          "news_enabled": {
+            "type": "boolean",
+            "title": "News Enabled",
+            "default": true
+          },
+          "prices": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderModelPrice-Input"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "title": "Prices"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "parse_model",
+          "news_model",
+          "analysis_model"
+        ],
+        "title": "ProviderSettings",
+        "description": "Модели и явно заданные тарифы; неизвестный тариф не считается бесплатным."
+      },
+      "ProviderSettings-Output": {
+        "properties": {
+          "parse_model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+            "title": "Parse Model"
+          },
+          "news_model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+            "title": "News Model"
+          },
+          "analysis_model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+            "title": "Analysis Model"
+          },
+          "postmortem_model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postmortem Model"
+          },
+          "news_enabled": {
+            "type": "boolean",
+            "title": "News Enabled",
+            "default": true
+          },
+          "prices": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderModelPrice-Output"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "title": "Prices"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "parse_model",
+          "news_model",
+          "analysis_model"
+        ],
+        "title": "ProviderSettings",
+        "description": "Модели и явно заданные тарифы; неизвестный тариф не считается бесплатным."
+      },
+      "ProviderStateOut": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "anthropic",
+              "openai",
+              "deepseek",
+              "kimi",
+              "qwen",
+              "gemini"
+            ],
+            "title": "Provider"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "has_key": {
+            "type": "boolean",
+            "title": "Has Key"
+          },
+          "last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last4"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderSettings-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/ProviderModels"
+          },
+          "legacy": {
+            "type": "boolean",
+            "title": "Legacy",
+            "default": false
+          },
+          "ready": {
+            "type": "boolean",
+            "title": "Ready"
+          },
+          "prices_ready": {
+            "type": "boolean",
+            "title": "Prices Ready"
+          },
+          "news_supported": {
+            "type": "boolean",
+            "title": "News Supported",
+            "default": true
+          },
+          "structured_output_supported": {
+            "type": "boolean",
+            "title": "Structured Output Supported",
+            "default": true
+          },
+          "published_prices": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderModelPrice-Output"
+            },
+            "type": "array",
+            "title": "Published Prices"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "label",
+          "has_key",
+          "last4",
+          "verified_at",
+          "active",
+          "settings",
+          "defaults",
+          "ready",
+          "prices_ready"
+        ],
+        "title": "ProviderStateOut"
       },
       "PublicSettingsOut": {
         "properties": {

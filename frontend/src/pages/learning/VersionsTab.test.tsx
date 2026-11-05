@@ -237,7 +237,7 @@ describe('«Версии стратегии»', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Оценить версию на наборе' });
     expect(within(dialog).getByRole('button', { name: /^Что прогнать:/ })).toHaveTextContent('v4 · кандидат');
     expect(await within(dialog).findByText('S-2026-08 · 250 матчей, без новостей')).toBeInTheDocument();
-    expect(within(dialog).getByText('3 пакета по ≤ 100 через Batch (Opus 5.5), следующий — после сбора предыдущего')).toBeInTheDocument();
+    expect(within(dialog).getByText('3 пакета по ≤ 100 в фоновой очереди (Opus 5.5), следующий — после сбора предыдущего')).toBeInTheDocument();
     expect(within(dialog).getByText('≈ $3,10')).toBeInTheDocument();
     // худший случай — как считает сервер: матчи набора и пакет повтора истекших и сбойных
     expect(within(dialog).getByText('≈ $38,50 ((250 + 100 повторов) × $0,11 при 8 тыс. токенов ответа), резерв на пакет ≤ $11,00')).toBeInTheDocument();

@@ -363,7 +363,7 @@ export function OwnKeyCard({ budget, onReplace }: OwnKeyCardProps) {
 }
 
 /** «Свой потолок на один анализ, $» — от $0,10 до $20 (PUT /api/me/ai-cap). */
-function OwnCapForm({ budget }: { budget: AiBudget }) {
+export function OwnCapForm({ budget }: { budget: AiBudget }) {
   const { t } = useTranslation();
   const toast = useToast();
   const setCap = useSetOwnCap();

@@ -33,7 +33,7 @@ describe('коды ИИ из API', () => {
 
   it('нет ключа и общий бюджет: администратору — что сделать самому, участнику — текст сервера', () => {
     expect(aiReasonText('ai.no_admin_key', {}, true)).toBe(
-      'Ключ Claude администратора не задан. Задайте его в «Администрирование → Ключ и бюджет»',
+      'Ключ ИИ администратора не задан. Задайте его в «Администрирование → Ключ и бюджет»',
     );
     expect(aiReasonText('ai.no_admin_key', {}, false)).toBe(ru.errors.ai.no_admin_key);
     expect(aiReasonText('ai.budget_exhausted', {}, true)).toMatch(/Поднимите бюджет в «Администрирование → Ключ и бюджет»$/);
@@ -63,9 +63,9 @@ describe('коды ИИ из API', () => {
     expect(keyErrorText(null)).toBeNull();
     expect(keyErrorText('rejected:401')).toBe(ru.errors.ai.key_rejected);
     expect(keyErrorText('models:claude-opus-5-5,claude-haiku-5-5')).toBe(
-      'Ключ рабочий, но ему недоступны модели: claude-opus-5-5, claude-haiku-5-5. Проверьте доступ в консоли Anthropic',
+      'Ключ рабочий, но ему недоступны модели: claude-opus-5-5, claude-haiku-5-5. Проверьте доступ в консоли провайдера',
     );
-    expect(keyErrorText('error:500')).toBe('Anthropic ответил ошибкой 500 при проверке ключа. Попробуйте еще раз чуть позже');
+    expect(keyErrorText('error:500')).toBe('Провайдер ответил ошибкой 500 при проверке ключа. Попробуйте еще раз чуть позже');
     expect(keyErrorText('unavailable:None')).toBe(ru.errors.ai.key_unavailable);
     expect(keyErrorText('ai.billing')).toBe(ru.errors.ai.billing);
   });
@@ -84,8 +84,8 @@ describe('ключ Claude на экране', () => {
   });
 
   it('только последние 4 символа', () => {
-    expect(keyMask('m9Tq')).toBe('sk-ant-…m9Tq');
-    expect(keyMask(null)).toBe('sk-ant-…••••');
+    expect(keyMask('m9Tq')).toBe('····m9Tq');
+    expect(keyMask(null)).toBe('····••••');
     expect(spelled('m9Tq')).toBe('m 9 T q');
   });
 
@@ -102,7 +102,7 @@ describe('ключ Claude на экране', () => {
 });
 
 describe('кэш лимита', () => {
-  it('лимит перечитывается и во вкладке «Ключ Claude», и в блоке лимита анализа', async () => {
+  it('лимит перечитывается и во вкладке «Ключ ИИ», и в блоке лимита анализа', async () => {
     // оба экрана читают GET /api/ai/budget под одним ключом
     const client = new QueryClient();
     client.setQueryData(aiKeys.budget, { spent_usd: 0 });

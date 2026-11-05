@@ -584,7 +584,12 @@ class _Runner:
             self.attempt = analysis.attempt
             self.user_id = analysis.user_id
             self.key_source = analysis.key_source or "admin"
-            self.config = await load_agent_config(db)
+            stored = (analysis.checkpoint or {}).get("provider_config")
+            self.config = (
+                AgentConfig.model_validate(stored)
+                if isinstance(stored, dict)
+                else await load_agent_config(db, key_source=self.key_source, user_id=self.user_id)
+            )
             version = (
                 await db.get(StrategyVersion, analysis.strategy_version_id)
                 if analysis.strategy_version_id is not None
@@ -700,7 +705,9 @@ class _Runner:
 
     async def _report_key(self, code: str) -> None:
         async with self.maker() as db:
-            await report_key_failure(db, self.key_source, self.user_id, code)
+            await report_key_failure(
+                db, self.key_source, self.user_id, code, provider=self.config.provider
+            )
             await db.commit()
 
     async def _limit_notices(self) -> None:

@@ -39,6 +39,8 @@ from app.agent.errors import ClaudeStepError, claude_errors
 from app.agent.news import NewsFact, NewsTarget, fetch_news
 from app.agent.parse import parse_text
 from app.agent.prompts import ANALYSIS_PROMPT, load_prompt
+from app.agent.provider_search import news_call_budget
+from app.agent.providers import PROVIDERS
 from app.agent.runs import Iteration, cost_without_cache, price_for, worst_case_usd
 from app.core.errors import AppError
 from app.db.models import Match, Player, Tournament
@@ -95,6 +97,8 @@ class SmokeReport:
     match_id: int | None = None
     p_base: float | None = None
     p_claude: float | None = None
+    check_news: bool = True
+    check_cache: bool = True
 
     @property
     def news_searches(self) -> int:
@@ -106,11 +110,11 @@ class SmokeReport:
         found: list[tuple[str, dict[str, Any]]] = []
         if self.parsed_events != 1:
             found.append(("events", {"events": self.parsed_events}))
-        if self.news_failure is not None:
+        if self.check_news and self.news_failure is not None:
             found.append(("news_failed", {"message": self.news_failure}))
-        elif not self.news_searched or self.news_searches == 0:
+        elif self.check_news and (not self.news_searched or self.news_searches == 0):
             found.append(("search", {}))
-        if self.second_cache_read == 0:
+        if self.check_cache and self.second_cache_read == 0:
             found.append(("cache", {}))
         return found
 
@@ -181,27 +185,46 @@ def _tokens_cost(price_input: Decimal, price_output: Decimal, inp: int, out: int
     return (inp * price_input + out * price_output) / MTOK
 
 
+def _ensure_news_supported(config: AgentConfig) -> None:
+    if not PROVIDERS[config.provider].supports_news:
+        raise AppError(409, "provider.news_budget_unsupported")
+
+
 async def _news_estimate(db: AsyncSession, config: AgentConfig, max_uses: int) -> Decimal:
     """Оценка одного запроса новостей по estimate_news_* (вход — по цене записи кэша)."""
+    _ensure_news_supported(config)
     news = await price_for(db, config.news_model)
+    inp, out, searches = news_call_budget(
+        config.provider,
+        input_tokens=config.estimate_news_input_tokens,
+        max_tokens=config.estimate_news_output_tokens,
+        searches=max_uses,
+    )
     total = _tokens_cost(
         max(news.input, news.cache_write_5m),
         news.output,
-        config.estimate_news_input_tokens,
-        config.estimate_news_output_tokens,
+        inp,
+        out,
     )
-    return total + max_uses * news.search_price
+    return total + searches * news.search_price
 
 
 async def _news_worst(db: AsyncSession, config: AgentConfig, max_uses: int) -> Decimal:
     """Худший случай разговора новостей: запрос, все продолжения pause_turn и просьба
     вызвать record_news, у каждого — весь max_tokens и все поиски."""
+    _ensure_news_supported(config)
     news = await price_for(db, config.news_model)
-    return (config.news_max_pause_continuations + 2) * worst_case_usd(
-        news,
+    inp, out, searches = news_call_budget(
+        config.provider,
         input_tokens=config.estimate_news_input_tokens,
         max_tokens=config.news_max_tokens,
         searches=max_uses,
+    )
+    return (config.news_max_pause_continuations + 2) * worst_case_usd(
+        news,
+        input_tokens=inp,
+        max_tokens=out,
+        searches=searches,
     )
 
 
@@ -210,7 +233,8 @@ async def estimate_smoke(db: AsyncSession, config: AgentConfig) -> Decimal:
     parse = await price_for(db, config.parse_model)
     analysis = await price_for(db, config.analysis_model)
     total = _tokens_cost(parse.input, parse.output, *PARSE_TOKENS)
-    total += await _news_estimate(db, config, min(config.news_max_uses, NEWS_USES))
+    if config.news_enabled:
+        total += await _news_estimate(db, config, min(config.news_max_uses, NEWS_USES))
     total += 2 * _tokens_cost(
         max(analysis.input, analysis.cache_write_5m),
         analysis.output,
@@ -227,7 +251,8 @@ async def max_smoke(db: AsyncSession, config: AgentConfig) -> Decimal:
     parse = await price_for(db, config.parse_model)
     analysis = await price_for(db, config.analysis_model)
     total = worst_case_usd(parse, input_tokens=PARSE_TOKENS[0], max_tokens=config.parse_max_tokens)
-    total += await _news_worst(db, config, min(config.news_max_uses, NEWS_USES))
+    if config.news_enabled:
+        total += await _news_worst(db, config, min(config.news_max_uses, NEWS_USES))
     total += (
         2
         * config.analysis_max_iterations
@@ -288,8 +313,10 @@ async def run_smoke(
     report — вызовы до сбоя)."""
     config = await load_agent_config(db)
     report = report if report is not None else SmokeReport()
+    report.check_news = config.news_enabled
+    report.check_cache = config.provider == "anthropic"
     hooks = _Hooks(db, report.calls)
-    key = await key_for(db, key_source="admin", user_id=0)
+    key = await key_for(db, key_source="admin", user_id=0, provider=config.provider)
     await db.commit()
     say = progress or (lambda _: None)
 
@@ -300,26 +327,27 @@ async def run_smoke(
 
     match = await smoke_match(db, match_id)
     report.match_id = match.id
-    player = await db.get_one(Player, match.player1_id)
-    say("news")
-    try:
-        outcome = await fetch_news(
-            client_for(key, timeout=float(config.news_timeout_s)),
-            targets=[NewsTarget(position=1, player_id=player.id, name=player.name)],
-            match_label=player.name,
-            today=datetime.now(UTC).date(),
-            config=config,
-            hooks=hooks,
-            max_uses=min(config.news_max_uses, NEWS_USES),
-        )
-    except ClaudeStepError as exc:
-        if exc.is_key_failure:
-            raise
-        report.news_failure = failure_text(exc)
-    else:
-        report.news_facts = len(outcome.facts)
-        report.news_errors = outcome.search_errors
-        report.news_searched = outcome.searched
+    if config.news_enabled:
+        player = await db.get_one(Player, match.player1_id)
+        say("news")
+        try:
+            outcome = await fetch_news(
+                client_for(key, timeout=float(config.news_timeout_s)),
+                targets=[NewsTarget(position=1, player_id=player.id, name=player.name)],
+                match_label=player.name,
+                today=datetime.now(UTC).date(),
+                config=config,
+                hooks=hooks,
+                max_uses=min(config.news_max_uses, NEWS_USES),
+            )
+        except ClaudeStepError as exc:
+            if exc.is_key_failure:
+                raise
+            report.news_failure = failure_text(exc)
+        else:
+            report.news_facts = len(outcome.facts)
+            report.news_errors = outcome.search_errors
+            report.news_searched = outcome.searched
 
     say("dossier")
     surface = await db.scalar(
@@ -479,7 +507,8 @@ async def check_news_model(db: AsyncSession, config: AgentConfig) -> ModelSuppor
     """Принимает ли модель новостей веб-поиск (capabilities.server_tools.web_search) и,
     если включена фильтрация кодом, programmatic tool calling (capabilities.code_execution).
     Не принимает — AppError до платного вызова. Запрос models.retrieve бесплатный."""
-    key = await key_for(db, key_source="admin", user_id=0)
+    _ensure_news_supported(config)
+    key = await key_for(db, key_source="admin", user_id=0, provider=config.provider)
     await db.commit()
     client = client_for(key, timeout=CHECK_TIMEOUT_S)
     try:
@@ -507,10 +536,11 @@ async def run_news_smoke(
     """Шаг новостей одного игрока на ключе администратора с настройками config. Новости
     не пишутся, каждый вызов — строка agent_runs. Сбой шага — в report.failure (сбой
     ключа — ClaudeStepError)."""
+    _ensure_news_supported(config)
     report = NewsSmokeReport(
         player_id=player.id, player_name=player.name, max_uses=config.news_max_uses
     )
-    key = await key_for(db, key_source="admin", user_id=0)
+    key = await key_for(db, key_source="admin", user_id=0, provider=config.provider)
     await db.commit()
     try:
         outcome = await fetch_news(

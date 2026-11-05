@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 
@@ -13,30 +13,27 @@ import {
   Dropdown,
   Field,
   FieldShell,
-  Icon,
-  KeyValue,
   Skeleton,
   spendTone,
   useToast,
 } from '../../components';
-import { amountInput, BUDGET_MAX, BUDGET_MIN, checkBudget, formatLimitUsd } from '../../features/admin/limits';
+import {
+  amountInput,
+  BUDGET_MAX,
+  BUDGET_MIN,
+  checkBudget,
+  formatLimitUsd,
+} from '../../features/admin/limits';
 import { personName } from '../../features/admin/people';
-import type { AdminBudget, AdminKey, AdminLimits, AlertPct } from '../../features/admin/types';
-import { useAdminBudget, useAdminKey, useAdminLimits, useReplaceAdminKey, useUpdateBudget } from '../../features/admin/useAdminAi';
-import { keyMask, keyProblem, spelled } from '../../features/ai/keyFormat';
-import { formatDate, formatDateTime, formatPercent, formatShare, formatUsd } from '../../lib/format';
+import type { AdminBudget, AdminLimits, AlertPct } from '../../features/admin/types';
+import { useAdminBudget, useAdminLimits, useUpdateBudget } from '../../features/admin/useAdminAi';
+import { LazyProvidersCard } from '../../features/ai/LazyProvidersCard';
+import { formatDate, formatPercent, formatShare, formatUsd } from '../../lib/format';
 import { LimitsCard } from './LimitsCard';
-import { ConfirmDialog, HowTo, LoadError } from './parts';
+import { HowTo, LoadError } from './parts';
 
 // Порог уведомления о расходе — варианты из настроек программы (app_settings.budget_alert_pct)
 const ALERT_OPTIONS: readonly AlertPct[] = [50, 70, 80, 90];
-// Ошибки сервера, которые относятся к самому ключу: под полем ключа, окно с кодом закрывается
-const KEY_ERRORS = new Set(['ai.key_format', 'ai.key_rejected', 'ai.key_models']);
-// Ошибки самого кода 2FA: окно остается, код вводится заново. Сеанс завершен — тоже в окне
-const CODE_ERRORS = new Set(['admin.totp_required', 'admin.totp_invalid', 'auth.too_many_codes']);
-// Лимит трат в консоли Anthropic — «вторая страховка» (совет в карточке ключа)
-const CONSOLE_LIMITS_URL = 'https://platform.claude.com/settings/limits';
-const CONSOLE_MARGIN_USD = 10;
 // Подсветка участников у порога после перехода из уведомления (adm-flash макета, 2,8 с)
 const FLASH_MS = 3000;
 
@@ -48,10 +45,9 @@ const FLASH_MS = 3000;
  */
 export function KeyTab({ me }: { me: Me }) {
   const { hash, key: locationKey } = useLocation();
-  const key = useAdminKey();
   const budget = useAdminBudget();
   const limits = useAdminLimits();
-  const ready = !key.isPending && !budget.isPending && !limits.isPending;
+  const ready = !budget.isPending && !limits.isPending;
   const [flash, setFlash] = useState(false);
 
   useEffect(() => {
@@ -74,11 +70,7 @@ export function KeyTab({ me }: { me: Me }) {
     <>
       <div className="grid">
         <div className="col-6 adm-col">
-          {key.data ? (
-            <AdminKeyCard info={key.data} budget={budget.data} />
-          ) : (
-            <Loading title="admin.key.card.title" query={key} />
-          )}
+          <LazyProvidersCard scope="admin" />
         </div>
         <div className="col-6 adm-col">
           {budget.data ? (
@@ -114,185 +106,6 @@ function Loading({ title, query }: LoadingProps) {
         <Skeleton lines={3} height={18} />
       )}
     </Card>
-  );
-}
-
-/** «Ключ администратора» (keyCard макета): последние 4 символа, проверка, замена с кодом 2FA. */
-function AdminKeyCard({ info, budget }: { info: AdminKey; budget: AdminBudget | undefined }) {
-  const { t } = useTranslation();
-  const [form, setForm] = useState(false);
-  const status =
-    info.status === 'ok' ? (
-      <Chip kind="good" icon="check">
-        {t('admin.key.card.works')}
-      </Chip>
-    ) : info.status === 'missing' ? (
-      <Chip kind="bad" icon="alert">
-        {t('admin.key.card.missing')}
-      </Chip>
-    ) : (
-      <Chip kind="warn" icon="alert">
-        {t('admin.key.card.unverified')}
-      </Chip>
-    );
-  return (
-    <Card
-      id="adm-key"
-      className="adm-anchor adm-fill adm-nowrap-head"
-      title={t('admin.key.card.title')}
-      subtitle={t('admin.key.card.subtitle')}
-      actions={
-        form ? undefined : (
-          <Button size="sm" icon="refresh" onClick={() => setForm(true)}>
-            {info.status === 'missing' ? t('admin.key.card.set') : t('admin.key.card.replace')}
-          </Button>
-        )
-      }
-    >
-      <div className="adm-secret">
-        <Icon name="key" />
-        {info.last4 ? (
-          <code aria-label={t('profile.key.lastSymbols', { symbols: spelled(info.last4) })}>{keyMask(info.last4)}</code>
-        ) : (
-          <span>{t('admin.key.card.noKey')}</span>
-        )}
-        {status}
-      </div>
-      <KeyValue
-        items={[
-          {
-            key: 'checked',
-            label: t('admin.key.card.checked'),
-            value: info.verified_at
-              ? t('admin.key.card.checkedValue', { when: formatDateTime(info.verified_at) })
-              : t('admin.key.card.notChecked'),
-          },
-          { key: 'who', label: t('admin.key.card.who'), value: t('admin.key.card.whoValue', { count: info.users_on_key }) },
-          { key: 'where', label: t('admin.key.card.where'), value: t('admin.key.card.whereValue') },
-        ]}
-      />
-      {form && <KeyForm info={info} onDone={() => setForm(false)} />}
-      <div className="adm-ext">
-        <a className="adm-link" href={CONSOLE_LIMITS_URL} target="_blank" rel="noopener noreferrer">
-          {t('admin.key.card.console')}
-          <Icon name="arrowRight" />
-        </a>
-        <div className="xsmall muted">
-          {budget
-            ? t('admin.key.card.consoleHint', { amount: formatLimitUsd(budget.budget_usd + CONSOLE_MARGIN_USD) })
-            : t('admin.key.card.consoleHintShort')}
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-/**
- * Замена ключа (keyForm макета): формат на месте, затем окно с кодом 2FA. Сервер проверяет
- * код до запроса к Anthropic, и принятый код второй раз не подходит. Поэтому после любой
- * ошибки, кроме ошибки самого кода, окно закрывается: ошибка ключа — под полем, остальные
- * (нет связи с Anthropic, сбой сети) — плашкой; повтор — с новым кодом в новом окне.
- */
-function KeyForm({ info, onDone }: { info: AdminKey; onDone: () => void }) {
-  const { t } = useTranslation();
-  const toast = useToast();
-  const replace = useReplaceAdminKey();
-  const fieldId = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [value, setValue] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
-  // Итог запроса из окна с кодом: ключ сохранен (last4), ошибка ключа для поля или другая ошибка
-  const outcome = useRef<{ last4: string | null } | { error: string } | { failure: string } | null>(null);
-
-  useEffect(() => inputRef.current?.focus(), []);
-
-  function onSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (keyProblem(value)) {
-      setError(t('admin.key.card.format'));
-      inputRef.current?.focus();
-      return;
-    }
-    setError(null);
-    setFailure(null);
-    setConfirming(true);
-  }
-
-  async function run(code: string) {
-    outcome.current = null;
-    try {
-      const out = await replace.mutateAsync({ key: value.trim(), totpCode: code });
-      outcome.current = { last4: out.last4 };
-    } catch (err) {
-      if (isApiError(err) && CODE_ERRORS.has(err.code)) throw err;
-      outcome.current =
-        isApiError(err) && KEY_ERRORS.has(err.code) ? { error: err.message } : { failure: errorMessage(err) };
-    }
-  }
-
-  function finish() {
-    const result = outcome.current;
-    setConfirming(false);
-    if (result && 'error' in result) {
-      setError(result.error);
-      requestAnimationFrame(() => inputRef.current?.focus());
-      return;
-    }
-    if (result && 'failure' in result) {
-      setFailure(result.failure);
-      requestAnimationFrame(() => inputRef.current?.focus());
-      return;
-    }
-    toast.show(t('admin.key.card.saved', { key: keyMask(result?.last4) }), { icon: 'key' });
-    onDone();
-  }
-
-  return (
-    <form className="adm-form" noValidate onSubmit={onSubmit}>
-      <Field
-        ref={inputRef}
-        id={fieldId}
-        type="password"
-        label={t('admin.key.card.newKey')}
-        hint={t('admin.key.card.newKeyHint')}
-        error={error}
-        placeholder={t('profile.key.setup.placeholder')}
-        autoComplete="off"
-        value={value}
-        onChange={(e) => {
-          setValue(e.target.value);
-          setError(null);
-        }}
-      />
-      {failure && (
-        <Callout kind="bad" role="alert">
-          {failure}
-        </Callout>
-      )}
-      <div className="row">
-        <Button type="submit" kind="primary" icon="check">
-          {t('admin.key.card.save')}
-        </Button>
-        <Button kind="ghost" onClick={onDone}>
-          {t('admin.confirm.cancel')}
-        </Button>
-      </div>
-      {confirming && (
-        <ConfirmDialog
-          title={t('admin.key.card.confirmTitle')}
-          confirmLabel={t('admin.key.card.save')}
-          icon="key"
-          otp
-          run={run}
-          onDone={finish}
-          onClose={() => setConfirming(false)}
-        >
-          <p className="small soft">{t('admin.key.card.confirmText', { key: keyMask(info.last4) })}</p>
-        </ConfirmDialog>
-      )}
-    </form>
   );
 }
 
@@ -362,7 +175,12 @@ function BudgetCard({ budget, limits }: { budget: AdminBudget; limits: AdminLimi
     (m) => m.role === 'member' && m.status === 'active' && m.ai_mode === 'shared' && m.limit,
   );
   const people = limited
-    .map((m) => t('admin.key.budget.person', { name: personName(m).split(/\s+/)[0], limit: formatLimitUsd(m.limit?.monthly_usd ?? 0) }))
+    .map((m) =>
+      t('admin.key.budget.person', {
+        name: personName(m).split(/\s+/)[0],
+        limit: formatLimitUsd(m.limit?.monthly_usd ?? 0),
+      }),
+    )
     .join(', ');
 
   function onSave() {
@@ -534,10 +352,30 @@ function ThresholdsCard({ alertPct }: { alertPct: number }) {
   const { t } = useTranslation();
   const pct = formatPercent(alertPct / 100, { digits: 0 });
   const rules: { id: string; tone: 'warn' | 'bad' | null; title: string; text: ReactNode }[] = [
-    { id: 'member80', tone: 'warn', title: t('admin.key.rules.member80', { pct }), text: t('admin.key.rules.member80Text') },
-    { id: 'member100', tone: 'bad', title: t('admin.key.rules.member100'), text: t('admin.key.rules.member100Text') },
-    { id: 'budget80', tone: 'warn', title: t('admin.key.rules.budget80', { pct }), text: t('admin.key.rules.budget80Text') },
-    { id: 'budget100', tone: 'bad', title: t('admin.key.rules.budget100'), text: t('admin.key.rules.budget100Text') },
+    {
+      id: 'member80',
+      tone: 'warn',
+      title: t('admin.key.rules.member80', { pct }),
+      text: t('admin.key.rules.member80Text'),
+    },
+    {
+      id: 'member100',
+      tone: 'bad',
+      title: t('admin.key.rules.member100'),
+      text: t('admin.key.rules.member100Text'),
+    },
+    {
+      id: 'budget80',
+      tone: 'warn',
+      title: t('admin.key.rules.budget80', { pct }),
+      text: t('admin.key.rules.budget80Text'),
+    },
+    {
+      id: 'budget100',
+      tone: 'bad',
+      title: t('admin.key.rules.budget100'),
+      text: t('admin.key.rules.budget100Text'),
+    },
     { id: 'cap', tone: null, title: t('admin.key.rules.cap'), text: t('admin.key.rules.capText') },
   ];
   return (
@@ -556,4 +394,3 @@ function ThresholdsCard({ alertPct }: { alertPct: number }) {
     </Card>
   );
 }
-

@@ -47,6 +47,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent.batches import reserved_usd
 from app.agent.config import AgentConfig, default_per_analysis, load_agent_config
 from app.agent.errors import ClaudeStepError
+from app.agent.provider_search import news_call_budget
+from app.agent.providers import ProviderId, provider_id
 from app.agent.runs import max_tokens_within, worst_case_usd
 from app.core.errors import AppError
 from app.db.models import (
@@ -409,6 +411,8 @@ async def _evaluate(
     check_daily: bool = True,
     exclude_analysis_id: int | None = None,
     analysis_spent_usd: Decimal = ZERO,
+    config: AgentConfig | None = None,
+    provider: ProviderId | None = None,
 ) -> Access:
     """analysis_spent_usd — уже потраченное анализом при повторном запуске: потолок анализа
     сравнивается с ним плюс оценкой (как в check_before_call), лимиты месяца — с оценкой
@@ -416,7 +420,18 @@ async def _evaluate(
     должна быть оценка плюс запас на худший случай последнего вызова оценки матча
     (launch_need_usd). Оценка 0 — все оценки матчей уже есть (перезапуск после них):
     вызовов не будет."""
-    config = await load_agent_config(db)
+    from app.services.provider_connections import active_connection
+
+    key_source = "own" if user.ai_mode == "own" else "admin"
+    if config is not None and provider is None:
+        provider = config.provider
+    if config is None:
+        config = await load_agent_config(
+            db, key_source=key_source, user_id=user.id, provider=provider
+        )
+    connection = await active_connection(
+        db, key_source=key_source, user_id=user.id, provider=provider
+    )
     limits = limits_of(limit_row, settings)
     cost = estimate_usd if estimate_usd is not None else ZERO
     total = analysis_spent_usd + cost
@@ -435,10 +450,19 @@ async def _evaluate(
             reason, params = code, values
 
     if user.ai_mode == "own":
-        secret = await db.scalar(
-            select(UserSecret).where(UserSecret.user_id == user.id, UserSecret.kind == SECRET_KIND)
-        )
-        has_key = secret is not None and secret.verified_at is not None
+        if connection is not None:
+            has_key = bool(connection.ciphertext) and connection.verified_at is not None
+            key_last4 = connection.last4
+        elif provider not in (None, "anthropic"):
+            has_key, key_last4 = False, None
+        else:
+            secret = await db.scalar(
+                select(UserSecret).where(
+                    UserSecret.user_id == user.id, UserSecret.kind == SECRET_KIND
+                )
+            )
+            has_key = secret is not None and secret.verified_at is not None
+            key_last4 = secret.last4 if secret is not None else None
         cap = limits.own_per_analysis_usd
         if not has_key:
             refuse("ai.no_own_key")
@@ -448,7 +472,7 @@ async def _evaluate(
             "mode": "own",
             "key_source": "own",
             "has_key": has_key,
-            "key_last4": secret.last4 if secret is not None else None,
+            "key_last4": key_last4,
             "monthly_limit_usd": None,
             "spent_month_usd": await member_spent(db, user.id, now, key_source="own"),
             "reserved_usd": ZERO,
@@ -482,14 +506,24 @@ async def _evaluate(
         budget_left = settings.monthly_budget_usd - budget_spent - budget_reserved
         if budget_left <= 0 or need > budget_left:
             refuse("ai.budget_exhausted")
-        has_key = settings.anthropic_key_enc is not None
+        has_key = (
+            bool(connection.ciphertext) and connection.verified_at is not None
+            if connection is not None
+            else provider in (None, "anthropic") and settings.anthropic_key_enc is not None
+        )
         if not has_key:
             refuse("ai.no_admin_key")
         access_fields = {
             "mode": "shared",
             "key_source": "admin",
             "has_key": has_key,
-            "key_last4": settings.key_last4,
+            "key_last4": (
+                connection.last4
+                if connection is not None
+                else settings.key_last4
+                if provider in (None, "anthropic")
+                else None
+            ),
             "monthly_limit_usd": limits.monthly_usd if member else None,
             "spent_month_usd": spent,
             "reserved_usd": reserved,
@@ -514,14 +548,28 @@ async def _evaluate(
     )
 
 
-async def access_for(db: AsyncSession, user: User, *, estimate_usd: Decimal | None) -> Access:
+async def access_for(
+    db: AsyncSession,
+    user: User,
+    *,
+    estimate_usd: Decimal | None,
+    provider: ProviderId | None = None,
+    config: AgentConfig | None = None,
+) -> Access:
     """Состояние доступа участника и причина отказа. estimate_usd — оценка анализа;
     None — без оценки (экран «ИИ и расходы»): проверки «дороже потолка» не срабатывают."""
     now = utcnow()
     settings = await _settings(db, lock=False)
     limit_row = await _limit_row(db, user.id, lock=False)
     return await _evaluate(
-        db, user, settings=settings, limit_row=limit_row, estimate_usd=estimate_usd, now=now
+        db,
+        user,
+        settings=settings,
+        limit_row=limit_row,
+        estimate_usd=estimate_usd,
+        now=now,
+        provider=provider,
+        config=config,
     )
 
 
@@ -538,10 +586,15 @@ def estimate_cost(config: AgentConfig, prices: dict[str, ModelPrice], *, matches
     if config.news_enabled:
         news = prices[config.news_model]
         news_input = max(news.input, news.cache_write_5m)
-        total += (
-            config.estimate_news_input_tokens * news_input
-            + config.estimate_news_output_tokens * news.output
-        ) / Decimal(1_000_000) + config.estimate_news_searches * news.search_price
+        input_tokens, output_tokens, searches = news_call_budget(
+            config.provider,
+            input_tokens=config.estimate_news_input_tokens,
+            max_tokens=config.estimate_news_output_tokens,
+            searches=config.estimate_news_searches,
+        )
+        total += (input_tokens * news_input + output_tokens * news.output) / Decimal(
+            1_000_000
+        ) + searches * news.search_price
     return (total * matches).quantize(ESTIMATE_STEP, rounding=ROUND_UP)
 
 
@@ -553,6 +606,14 @@ def _counted_today(analysis: Analysis) -> bool:
     return analysis.started_at is not None and analysis.key_source == "admin"
 
 
+def _analysis_config(analysis: Analysis) -> tuple[AgentConfig | None, ProviderId | None]:
+    """До первого платного шага настройки текущие, после него закреплены за анализом."""
+    raw = (analysis.checkpoint or {}).get("provider_config")
+    if not isinstance(raw, dict):
+        return None, None
+    return AgentConfig.model_validate(raw), provider_id(analysis.provider)
+
+
 async def restart_access(
     db: AsyncSession, user: User, analysis: Analysis, *, estimate_usd: Decimal
 ) -> Access:
@@ -562,6 +623,7 @@ async def restart_access(
     анализа, потолок — с уже потраченным, резерв самого анализа не мешает."""
     settings = await _settings(db, lock=False)
     limit_row = await _limit_row(db, user.id, lock=False)
+    config, provider = _analysis_config(analysis)
     return await _evaluate(
         db,
         user,
@@ -572,6 +634,8 @@ async def restart_access(
         check_daily=not _counted_today(analysis),
         exclude_analysis_id=analysis.id,
         analysis_spent_usd=analysis.cost_usd,
+        config=config,
+        provider=provider,
     )
 
 
@@ -609,6 +673,7 @@ async def reserve_for_run(
         raise AppError(404, "common.not_found")
     estimate = estimate_usd.quantize(ESTIMATE_STEP, rounding=ROUND_UP)
     counted = _counted_today(row)
+    config, provider = _analysis_config(row)
     access = await _evaluate(
         db,
         locked_user,
@@ -619,6 +684,8 @@ async def reserve_for_run(
         check_daily=not counted,
         exclude_analysis_id=row.id,
         analysis_spent_usd=row.cost_usd,
+        config=config,
+        provider=provider,
     )
     if access.reason is not None:
         raise AppError(ACCESS_STATUS, access.reason, **access.reason_params)

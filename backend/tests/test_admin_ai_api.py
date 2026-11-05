@@ -15,7 +15,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.config import load_agent_config
 from app.core.security import crypto
-from app.db.models import AdminAuditLog, AiLimit, AppSettings, Notification, User
+from app.db.models import (
+    AdminAuditLog,
+    AiConnection,
+    AiLimit,
+    AppSettings,
+    Notification,
+    User,
+    UserSecret,
+)
 from app.services import ai_keys
 from app.services.ai_access import access_for, month_days, runs_out_on
 from app.services.sessions import utcnow
@@ -320,6 +328,87 @@ async def test_limits_view(
     # Расход в списке участников считается так же: без проверочных прогонов
     users = {row["id"]: row for row in (await admin.client.get("/api/admin/users")).json()}
     assert users[member.id]["ai_spent_month_usd"] == pytest.approx(0.35)
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "openai"])
+async def test_admin_limits_and_return_use_selected_personal_connection_mask(
+    make_client: ClientFactory,
+    make_user: UserFactory,
+    login: LoginFn,
+    db: AsyncSession,
+    provider: str,
+) -> None:
+    admin = await admin_signed_in(make_client, make_user, login)
+    modern = await signed_in(make_client, make_user, login, ai_mode="own")
+    legacy = await make_user(ai_mode="own")
+    connection = AiConnection(
+        scope="own",
+        user_id=modern.id,
+        provider=provider,
+        ciphertext=b"synthetic-selected-secret",
+        key_version=1,
+        last4="NEW1",
+        verified_at=utcnow(),
+        active=True,
+    )
+    inactive = AiConnection(
+        scope="own",
+        user_id=legacy.id,
+        provider="kimi",
+        ciphertext=b"synthetic-inactive-secret",
+        key_version=1,
+        last4="INAC",
+        verified_at=utcnow(),
+        active=False,
+    )
+    db.add_all(
+        [
+            connection,
+            inactive,
+            UserSecret(
+                user_id=modern.id,
+                kind="anthropic_key",
+                ciphertext=b"old",
+                key_version=1,
+                last4="OLD1",
+            ),
+            UserSecret(
+                user_id=legacy.id,
+                kind="anthropic_key",
+                ciphertext=b"legacy",
+                key_version=1,
+                last4="LEG1",
+            ),
+        ]
+    )
+    await db.commit()
+    requested = await modern.client.post("/api/me/ai-mode/return-request")
+    assert requested.status_code == 200, requested.text
+
+    async def limits() -> dict[int, dict[str, object]]:
+        response = await admin.client.get("/api/admin/ai/limits")
+        assert response.status_code == 200, response.text
+        assert "ciphertext" not in response.text and "key_version" not in response.text
+        return {row["id"]: row for row in response.json()["members"]}
+
+    rows = await limits()
+    assert rows[modern.id]["own_key_last4"] == "NEW1"
+    assert rows[modern.id]["return_requested_at"] is not None
+    assert rows[legacy.id]["own_key_last4"] == "LEG1"
+    # Отозванный ключ остается сохраненным: в диалоге показывается его маска, не старая.
+    connection.verified_at = None
+    await db.commit()
+    assert (await limits())[modern.id]["own_key_last4"] == "NEW1"
+    detail = await admin.client.get(f"/api/admin/users/{modern.id}")
+    assert detail.status_code == 200 and detail.json()["ai_mode"] == "own"
+
+    approved = await admin.client.post(
+        f"/api/admin/users/{modern.id}/ai-mode", json={"decision": "approve"}
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["own_key_last4"] is None
+    assert approved.json()["ai_mode"] == "shared"
+    assert (await limits())[legacy.id]["own_key_last4"] == "LEG1"
 
 
 async def test_update_member_limit(

@@ -17,7 +17,7 @@ function fakeKey(): string {
 
 /** Карточка режима ключа: радиокнопка спрятана под карточкой, нажимаем на карточку. */
 async function chooseMode(page: Page, title: 'Ключ администратора' | 'Свой ключ') {
-  const group = page.getByRole('radiogroup', { name: 'Чей ключ Claude использовать' });
+  const group = page.getByRole('radiogroup', { name: 'Чей ключ API использовать' });
   await group.locator('label', { has: page.getByRole('radio', { name: new RegExp(`^${title}`) }) }).click();
   await expect(group.getByRole('radio', { name: new RegExp(`^${title}`) })).toBeChecked();
 }
@@ -28,9 +28,9 @@ async function openNotifications(page: Page) {
   return page.getByRole('dialog', { name: 'Уведомления' });
 }
 
-// Сценарий: участник сохраняет свой ключ и переходит на него, потом просит вернуть ключ
+// Сценарий: участник сохраняет свой ключ, отдельно включает подключение, потом просит вернуть ключ
 // администратора; администратор видит просьбу в уведомлениях и разрешает с лимитом $12.
-// Оба все это время на своих страницах («Участники» и «Ключ Claude»): уведомление само
+// Оба все это время на своих страницах («Участники» и «Ключ ИИ»): уведомление само
 // обновляет данные открытой страницы, без перезагрузки.
 test('свой ключ участника и возврат на ключ администратора с разрешения', async ({ device, apiClient }) => {
   const admin = await device();
@@ -49,21 +49,24 @@ test('свой ключ участника и возврат на ключ ад�
   await expect(m.page.getByText(/у вас лимит \$10 в месяц/)).toBeVisible();
   await expectNoHorizontalScroll(m.page);
 
-  // Свой ключ: формат проверяется на месте, затем Anthropic (поддельный) — и режим «Свой ключ»
+  // Свой ключ: формат проверяется на месте, затем API (поддельный), сохранение и отдельная активация
   await chooseMode(m.page, 'Свой ключ');
-  const input = m.page.getByRole('textbox', { name: 'Ваш ключ' });
+  const own = m.page.locator('#profile-key-own');
+  const input = own.getByLabel('Ключ API', { exact: true });
   await input.fill('sk-ant-short');
   await m.page.getByRole('button', { name: 'Проверить и сохранить' }).click();
-  await expect(m.page.getByText('Ключ слишком короткий — скопируйте его целиком')).toBeVisible();
+  await expect(m.page.getByText('Введите ключ целиком: от 16 до 512 символов.')).toBeVisible();
   const key = fakeKey();
   await input.fill(key);
   await m.page.getByRole('button', { name: 'Проверить и сохранить' }).click();
-  await expect(toast(m.page, 'Ключ проверен и сохранен. Анализы теперь идут с вашего счета')).toBeVisible();
-  const own = m.page.locator('#profile-key-own');
-  await expect(own.getByText(`sk-ant-…${key.slice(-4)}`)).toBeVisible();
-  await expect(own.getByText('Работает')).toBeVisible();
-  await own.getByRole('button', { name: 'Проверить' }).click();
-  await expect(toast(m.page, /^Ключ работает: доступны Opus 5\.5/)).toBeVisible();
+  await expect(toast(m.page, 'Подключение проверено и сохранено. Активный провайдер не изменен.')).toBeVisible();
+  // Сохранение ключа само не меняет режим: подключение включается отдельным действием.
+  await expect(m.page.getByText('Сейчас используется ключ администратора. Свое подключение включается отдельно после сохранения.')).toBeVisible();
+  await own.getByRole('button', { name: 'Использовать для новых анализов', exact: true }).click();
+  await expect(toast(m.page, 'Подключение выбрано для новых анализов.')).toBeVisible();
+  await expect(own.getByText(`Ключ ····${key.slice(-4)}`)).toBeVisible();
+  await expect(own.getByText('Готов к анализу')).toBeVisible();
+  await expect(own.getByRole('button', { name: 'Используется для новых анализов' })).toBeDisabled();
   await expectNoHorizontalScroll(m.page);
 
   // Обратно — только просьбой администратору (Р12); длинная кнопка просьбы на 375 px переносится
@@ -81,13 +84,13 @@ test('свой ключ участника и возврат на ключ ад�
   await admin.page.getByRole('button', { name: `Действия: ${name}` }).click();
   await admin.page.getByRole('menuitem', { name: /^Разрешить вернуть ключ администратора/ }).click();
   const dialog = admin.page.getByRole('dialog', { name: 'Вернуть на ключ администратора' });
-  await expect(dialog.getByText(new RegExp(`Его ключ sk-ant-…${key.slice(-4)} отключится`))).toBeVisible();
+  await expect(dialog.getByText(new RegExp(`Его ключ ····${key.slice(-4)} отключится`))).toBeVisible();
   await dialog.getByLabel('В месяц, $').fill('12');
   await dialog.getByRole('button', { name: 'Разрешить' }).click();
   await expect(toast(admin.page, `${name} снова на ключе администратора. Он увидит уведомление`)).toBeVisible();
   await expectNoHorizontalScroll(admin.page);
 
-  // Участник (все еще на «Ключ Claude»): решение — в уведомлениях, и вкладка уже показывает
+  // Участник (все еще на «Ключ ИИ»): решение — в уведомлениях, и вкладка уже показывает
   // ключ администратора с лимитом $12
   const memberPanel = await openNotifications(m.page);
   await memberPanel.getByRole('button', { name: /Вы снова на ключе администратора/ }).click();
@@ -108,27 +111,26 @@ test('ключ администратора с кодом 2FA, бюджет и �
   await admin.page.goto('/admin/key');
   await expect(admin.page.getByRole('tab', { name: 'Ключ и бюджет' })).toHaveAttribute('aria-selected', 'true');
   const keyCard = admin.page.locator('#adm-key');
-  await expect(keyCard.getByText(/^sk-ant-…/)).toBeVisible();
+  await expect(keyCard.getByText(/^Ключ ····/)).toBeVisible();
   await expectNoHorizontalScroll(admin.page);
   // отдельная ссылка в консоль Anthropic на телефоне — зона нажатия не меньше 40 px
-  const consoleLink = await keyCard.getByRole('link', { name: /Лимит трат в консоли Anthropic/ }).boundingBox();
+  const consoleLink = await keyCard.getByRole('link', { name: /Консоль провайдера/ }).boundingBox();
   if ((admin.page.viewportSize()?.width ?? 1366) <= 960) expect(consoleLink!.height).toBeGreaterThanOrEqual(40);
 
   // Замена ключа: формат на месте, затем окно с кодом 2FA
-  await keyCard.getByRole('button', { name: 'Заменить ключ' }).click();
-  const field = keyCard.getByLabel('Новый ключ');
+  const field = keyCard.getByLabel('Новый ключ API · для замены');
   await field.fill('sk-ant-short');
   await keyCard.getByRole('button', { name: 'Проверить и сохранить' }).click();
-  await expect(keyCard.getByText('Ключ начинается с sk-ant- и длиннее 20 символов — скопируйте его целиком')).toBeVisible();
+  await expect(keyCard.getByText('Введите ключ целиком: от 16 до 512 символов.')).toBeVisible();
   const key = fakeKey();
   await field.fill(key);
   await keyCard.getByRole('button', { name: 'Проверить и сохранить' }).click();
-  const confirm = admin.page.getByRole('dialog', { name: 'Заменить ключ администратора' });
-  await confirm.getByLabel('Код 2FA из вашего приложения').fill(await owner.totp!.next());
+  const confirm = admin.page.getByRole('dialog', { name: 'Сохранить подключение Anthropic · Claude' });
+  await confirm.getByLabel('Код из приложения-аутентификатора').fill(await owner.totp!.next());
   await confirm.getByRole('button', { name: 'Проверить и сохранить' }).click();
-  await expect(toast(admin.page, `Ключ проверен и сохранен: sk-ant-…${key.slice(-4)}`)).toBeVisible();
+  await expect(toast(admin.page, 'Подключение проверено и сохранено. Активный провайдер не изменен.')).toBeVisible();
   await expect(confirm).toBeHidden();
-  await expect(keyCard.getByText(`sk-ant-…${key.slice(-4)}`)).toBeVisible();
+  await expect(keyCard.getByText(`Ключ ····${key.slice(-4)}`)).toBeVisible();
 
   // Общий бюджет и порог уведомления через общий выпадающий список
   const budget = String(randomInt(100, 900));
@@ -158,7 +160,7 @@ test('ключ администратора с кодом 2FA, бюджет и �
   const person = admin.page.getByRole('row').filter({ hasText: name }).or(admin.page.getByRole('region', { name }));
   await expect(person.getByText('Анализы на паузе')).toBeVisible();
 
-  // «Ключ Claude» администратора: подписи порога и бюджета на шкале не наезжают друг на друга
+  // «Ключ ИИ» администратора: подписи порога и бюджета на шкале не наезжают друг на друга
   await admin.page.goto('/profile/key');
   const scale = admin.page.locator('.limit-bar-scale').first();
   await expect(scale.locator('.end')).toBeVisible();

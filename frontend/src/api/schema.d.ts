@@ -1246,6 +1246,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/ai-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Own Providers */
+        get: operations["get_own_providers_api_me_ai_providers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/ai-providers/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Own Provider */
+        put: operations["save_own_provider_api_me_ai_providers__provider__put"];
+        post?: never;
+        /** Delete Own Provider */
+        delete: operations["delete_own_provider_api_me_ai_providers__provider__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/ai-providers/{provider}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate Own Provider */
+        post: operations["activate_own_provider_api_me_ai_providers__provider__activate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/ai/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Admin Providers */
+        get: operations["get_admin_providers_api_admin_ai_providers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/ai/providers/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Admin Provider */
+        put: operations["save_admin_provider_api_admin_ai_providers__provider__put"];
+        post?: never;
+        /** Delete Admin Provider */
+        delete: operations["delete_admin_provider_api_admin_ai_providers__provider__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/ai/providers/{provider}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate Admin Provider */
+        post: operations["activate_admin_provider_api_admin_ai_providers__provider__activate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/ai/key": {
         parameters: {
             query?: never;
@@ -8751,6 +8855,205 @@ export interface components {
             totals: components["schemas"]["TotalsOut"];
             error: components["schemas"]["ErrorInfoOut"] | null;
         };
+        /** ProviderConfirmIn */
+        ProviderConfirmIn: {
+            /** Totp Code */
+            totp_code?: string | null;
+        };
+        /** ProviderConnectionsOut */
+        ProviderConnectionsOut: {
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "admin" | "own";
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "shared" | "own";
+            /**
+             * Active Provider
+             * @enum {string}
+             */
+            active_provider: "anthropic" | "openai" | "deepseek" | "kimi" | "qwen" | "gemini";
+            /** Connections */
+            connections: components["schemas"]["ProviderStateOut"][];
+        };
+        /**
+         * ProviderModelPrice
+         * @description Тариф конкретной модели: доллары за миллион токенов и за один поиск.
+         */
+        "ProviderModelPrice-Input": {
+            /** Model */
+            model: string;
+            /** Input */
+            input: number | string;
+            /** Output */
+            output: number | string;
+            /**
+             * Cache Read
+             * @default 0
+             */
+            cache_read: number | string;
+            /**
+             * Cache Write 5M
+             * @default 0
+             */
+            cache_write_5m: number | string;
+            /**
+             * Cache Write 1H
+             * @default 0
+             */
+            cache_write_1h: number | string;
+            /**
+             * Search Price
+             * @default 0
+             */
+            search_price: number | string;
+            /** Long Input Threshold */
+            long_input_threshold?: number | null;
+            /** Long Multiplier */
+            long_multiplier?: number | string | null;
+        };
+        /**
+         * ProviderModelPrice
+         * @description Тариф конкретной модели: доллары за миллион токенов и за один поиск.
+         */
+        "ProviderModelPrice-Output": {
+            /** Model */
+            model: string;
+            /** Input */
+            input: string;
+            /** Output */
+            output: string;
+            /**
+             * Cache Read
+             * @default 0
+             */
+            cache_read: string;
+            /**
+             * Cache Write 5M
+             * @default 0
+             */
+            cache_write_5m: string;
+            /**
+             * Cache Write 1H
+             * @default 0
+             */
+            cache_write_1h: string;
+            /**
+             * Search Price
+             * @default 0
+             */
+            search_price: string;
+            /** Long Input Threshold */
+            long_input_threshold?: number | null;
+            /** Long Multiplier */
+            long_multiplier?: string | null;
+        };
+        /** ProviderModels */
+        ProviderModels: {
+            /** Parse Model */
+            parse_model: string;
+            /** News Model */
+            news_model: string;
+            /** Analysis Model */
+            analysis_model: string;
+            /** Postmortem Model */
+            postmortem_model?: string | null;
+        };
+        /** ProviderSaveIn */
+        ProviderSaveIn: {
+            /** Key */
+            key?: string | null;
+            settings: components["schemas"]["ProviderSettings-Input"];
+            /** Totp Code */
+            totp_code?: string | null;
+        };
+        /**
+         * ProviderSettings
+         * @description Модели и явно заданные тарифы; неизвестный тариф не считается бесплатным.
+         */
+        "ProviderSettings-Input": {
+            /** Parse Model */
+            parse_model: string;
+            /** News Model */
+            news_model: string;
+            /** Analysis Model */
+            analysis_model: string;
+            /** Postmortem Model */
+            postmortem_model?: string | null;
+            /**
+             * News Enabled
+             * @default true
+             */
+            news_enabled: boolean;
+            /** Prices */
+            prices?: components["schemas"]["ProviderModelPrice-Input"][];
+        };
+        /**
+         * ProviderSettings
+         * @description Модели и явно заданные тарифы; неизвестный тариф не считается бесплатным.
+         */
+        "ProviderSettings-Output": {
+            /** Parse Model */
+            parse_model: string;
+            /** News Model */
+            news_model: string;
+            /** Analysis Model */
+            analysis_model: string;
+            /** Postmortem Model */
+            postmortem_model?: string | null;
+            /**
+             * News Enabled
+             * @default true
+             */
+            news_enabled: boolean;
+            /** Prices */
+            prices?: components["schemas"]["ProviderModelPrice-Output"][];
+        };
+        /** ProviderStateOut */
+        ProviderStateOut: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "anthropic" | "openai" | "deepseek" | "kimi" | "qwen" | "gemini";
+            /** Label */
+            label: string;
+            /** Has Key */
+            has_key: boolean;
+            /** Last4 */
+            last4: string | null;
+            /** Verified At */
+            verified_at: string | null;
+            /** Active */
+            active: boolean;
+            settings: components["schemas"]["ProviderSettings-Output"] | null;
+            defaults: components["schemas"]["ProviderModels"];
+            /**
+             * Legacy
+             * @default false
+             */
+            legacy: boolean;
+            /** Ready */
+            ready: boolean;
+            /** Prices Ready */
+            prices_ready: boolean;
+            /**
+             * News Supported
+             * @default true
+             */
+            news_supported: boolean;
+            /**
+             * Structured Output Supported
+             * @default true
+             */
+            structured_output_supported: boolean;
+            /** Published Prices */
+            published_prices?: components["schemas"]["ProviderModelPrice-Output"][];
+        };
         /**
          * PublicSettingsOut
          * @description Валюта программы (Р17): в ней показываются банки, ставки и прибыль у всех.
@@ -13258,6 +13561,270 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OwnCapOut"];
+                };
+            };
+            /** @description Ошибка: {error: {code, message}} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    get_own_providers_api_me_ai_providers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderConnectionsOut"];
+                };
+            };
+            /** @description Ошибка: {error: {code, message}} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    save_own_provider_api_me_ai_providers__provider__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "anthropic" | "openai" | "deepseek" | "kimi" | "qwen" | "gemini";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderSaveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderConnectionsOut"];
+                };
+            };
+            /** @description Ошибка: {error: {code, message}} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    delete_own_provider_api_me_ai_providers__provider__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "anthropic" | "openai" | "deepseek" | "kimi" | "qwen" | "gemini";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderConnectionsOut"];
+                };
+            };
+            /** @description Ошибка: {error: {code, message}} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    activate_own_provider_api_me_ai_providers__provider__activate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "anthropic" | "openai" | "deepseek" | "kimi" | "qwen" | "gemini";
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ProviderConfirmIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderConnectionsOut"];
+                };
+            };
+            /** @description Ошибка: {error: {code, message}} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    get_admin_providers_api_admin_ai_providers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderConnectionsOut"];
+                };
+            };
+            /** @description Ошибка: {error: {code, message}} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    save_admin_provider_api_admin_ai_providers__provider__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "anthropic" | "openai" | "deepseek" | "kimi" | "qwen" | "gemini";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderSaveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderConnectionsOut"];
+                };
+            };
+            /** @description Ошибка: {error: {code, message}} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    delete_admin_provider_api_admin_ai_providers__provider__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "anthropic" | "openai" | "deepseek" | "kimi" | "qwen" | "gemini";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderConfirmIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderConnectionsOut"];
+                };
+            };
+            /** @description Ошибка: {error: {code, message}} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    activate_admin_provider_api_admin_ai_providers__provider__activate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "anthropic" | "openai" | "deepseek" | "kimi" | "qwen" | "gemini";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderConfirmIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderConnectionsOut"];
                 };
             };
             /** @description Ошибка: {error: {code, message}} */

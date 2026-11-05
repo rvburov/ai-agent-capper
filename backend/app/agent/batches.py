@@ -46,6 +46,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.errors import ClaudeStepError, claude_errors
+from app.agent.providers import ProviderId, provider_id
 from app.agent.runs import MTOK, Usage, long_factor, record_run, usage_from
 from app.db.models import AgentRun, BatchJob, ModelPrice
 from app.services.admin_users import month_start
@@ -90,10 +91,17 @@ class BatchLost(Exception):
 
 
 async def create_batch(
-    client: anthropic.AsyncAnthropic, requests: Sequence[Request]
+    client: anthropic.AsyncAnthropic,
+    requests: Sequence[Request],
+    *,
+    eval_run_id: int | None = None,
 ) -> MessageBatch:
     """Отправка пакета, один запрос без повторов SDK. Сбой — ClaudeStepError; пакет мог
     быть создан, если сбой неоднозначный (unsure_created)."""
+    if _provider(client) != "anthropic":
+        from app.agent import provider_batches
+
+        return await provider_batches.create(client, requests, eval_run_id=eval_run_id)
     with claude_errors():
         return await client.with_options(max_retries=0).messages.batches.create(
             requests=list(requests)
@@ -130,6 +138,10 @@ async def find_batch(
     раньше строки (с запасом FIND_SKEW), с тем же числом запросов, не привязан к другой
     строке. Законченный сверяется по custom_id (params.custom_ids); в работе — берется,
     только если такой кандидат один. Не нашли — None."""
+    if _provider(client) != "anthropic":
+        from app.agent import provider_batches
+
+        return await provider_batches.find(db, client, job)
     expected = {str(value) for value in (job.params or {}).get("custom_ids") or []}
     since = job.created_at - FIND_SKEW
     taken = set(await db.scalars(select(BatchJob.batch_id).where(BatchJob.batch_id.is_not(None))))
@@ -175,6 +187,11 @@ async def find_batch(
 async def retrieve(client: anthropic.AsyncAnthropic, batch_id: str) -> MessageBatch:
     """Пакет по id. 404 — BatchLost, а не «ключ отозван»: claude_errors считает 404
     недоступной моделью, а здесь это пакет другого workspace или удаленный."""
+    if batch_id.startswith("local_"):
+        from app.agent import provider_batches
+
+        return await provider_batches.retrieve(client, batch_id)
+    _require_anthropic(client)
     with claude_errors():
         try:
             return await client.messages.batches.retrieve(batch_id)
@@ -186,6 +203,11 @@ async def cancel_batch(client: anthropic.AsyncAnthropic, batch_id: str) -> Messa
     """Отмена пакета у Anthropic: запросы, которые еще не начаты, получают canceled (за них
     не платим), начатые доделываются и оплачиваются; результаты собираются как обычно.
     404 — BatchLost."""
+    if batch_id.startswith("local_"):
+        from app.agent import provider_batches
+
+        return await provider_batches.cancel(client, batch_id)
+    _require_anthropic(client)
     with claude_errors():
         try:
             return await client.messages.batches.cancel(batch_id)
@@ -270,6 +292,13 @@ def batch_item(raw: Any) -> BatchItem:
 
 async def iter_results(client: anthropic.AsyncAnthropic, batch_id: str) -> AsyncIterator[BatchItem]:
     """Результаты законченного пакета по одному. Результатов нет (404) — BatchLost."""
+    if batch_id.startswith("local_"):
+        from app.agent import provider_batches
+
+        async for item in provider_batches.results(client, batch_id):
+            yield item
+        return
+    _require_anthropic(client)
     with claude_errors():
         try:
             results = await client.messages.batches.results(batch_id)
@@ -282,6 +311,22 @@ async def iter_results(client: anthropic.AsyncAnthropic, batch_id: str) -> Async
 def request_id(batch_id: str, custom_id: str) -> str:
     """id вызова пакета в agent_runs: у Batch своего request-id нет."""
     return f"{batch_id}/{custom_id}"
+
+
+def _provider(client: anthropic.AsyncAnthropic) -> str:
+    """Провайдер ключа: обычная строка по-прежнему означает Anthropic."""
+    return str(getattr(client.api_key, "provider", "anthropic"))
+
+
+def _require_anthropic(client: anthropic.AsyncAnthropic) -> None:
+    if _provider(client) != "anthropic":
+        raise ClaudeStepError("ai.no_key", detail="batch_provider_mismatch")
+
+
+def job_provider(job: BatchJob) -> ProviderId:
+    """Очередь остается у исходного провайдера после смены настроек администратора."""
+    model = str((job.params or {}).get("model") or "")
+    return provider_id(model.split(":", 1)[0]) if ":" in model else "anthropic"
 
 
 @dataclass(frozen=True)
@@ -355,14 +400,23 @@ def request_worst_usd(
     обычного вызова), половина цены (скидка Batch на все токены)."""
     per_input = max(price.input, price.cache_write_1h if cache_1h else price.cache_write_5m)
     tokens = (input_tokens * per_input + max_tokens * price.output) / MTOK
-    return tokens * long_factor(price, input_tokens) / 2
+    return tokens * long_factor(price, input_tokens) * batch_factor(price)
 
 
 def request_estimate_usd(price: ModelPrice, *, input_tokens: int, output_tokens: int) -> Decimal:
     """Оценка одного запроса пакета: вход по цене обычного входа, выход по оценке, с
     надбавкой за длинный вход."""
     tokens = (input_tokens * price.input + output_tokens * price.output) / MTOK
-    return tokens * long_factor(price, input_tokens) / 2
+    return tokens * long_factor(price, input_tokens) * batch_factor(price)
+
+
+def batch_factor(price: ModelPrice) -> Decimal:
+    """Скидка Anthropic не переносится на обычные фоновые вызовы других API."""
+    return (
+        Decimal("0.5")
+        if ":" not in price.model or price.model.startswith("anthropic:")
+        else Decimal(1)
+    )
 
 
 def round_usd(value: Decimal) -> Decimal:
@@ -428,7 +482,13 @@ async def send_job(
     обрыв, 5xx) — пакет ищется по списку: нашелся — submitted, иначе строка остается
     pending с резервом (reap_pending поищет еще раз) и ClaudeStepError."""
     try:
-        batch = await create_batch(client, requests)
+        if _provider(client) == "anthropic":
+            batch = await create_batch(client, requests)
+        else:
+            eval_run_id = (job.params or {}).get("eval_run_id")
+            batch = await create_batch(
+                client, requests, eval_run_id=int(eval_run_id) if eval_run_id is not None else None
+            )
     except ClaudeStepError as exc:
         found: MessageBatch | None = None
         if unsure_created(exc):
@@ -481,6 +541,7 @@ async def reap_pending(
     now: datetime | None = None,
     *,
     client: anthropic.AsyncAnthropic | None = None,
+    provider: ProviderId | None = None,
 ) -> tuple[list[int], list[int]]:
     """Строки pending старше PENDING_STALE: пакет, созданный у Anthropic до сбоя воркера
     (find_batch), привязывается к строке (submitted, соберется как обычно); не нашелся —
@@ -498,7 +559,11 @@ async def reap_pending(
     failed: list[int] = []
     attached: list[int] = []
     for job in jobs:
-        if client is None:
+        if (
+            client is None
+            or (provider is not None and job_provider(job) != provider)
+            or job_provider(job) != _provider(client)
+        ):
             continue
         try:
             found = await find_batch(db, client, job)

@@ -49,7 +49,7 @@ describe('«Базовая модель»', () => {
     expect(strip).toHaveTextContent('Brier на проверке0,1942прежняя 0,1951');
     expect(strip).toHaveTextContent('Калибровка, ECE2,1%');
     expect(strip).toHaveTextContent('Перекалибровкапо понедельникамследующая — 19 окт');
-    expect(strip).toHaveTextContent('Поправка Claude числом21 из 300');
+    expect(strip).toHaveTextContent('Поправка ИИ числом21 из 300');
     expect(screen.getByText('Активна elo-v1@2026-10-12')).toBeInTheDocument();
     expect(screen.getByText('Ведет администратор')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Перекалибровать' })).toBeNull();

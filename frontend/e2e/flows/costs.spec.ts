@@ -49,7 +49,7 @@ test('анализ → «ИИ и расходы»: вызовы и цена, к�
   expect(runs.items.every((run) => run.analysis_id === null || run.analysis_id === analysisId)).toBe(true);
 
   await page.goto('/costs');
-  await expect(page.getByRole('heading', { level: 2, name: /^Расходы на Claude в / })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: /^Расходы на API в / })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Ваш лимит на ключе администратора' })).toBeVisible();
   // итог журнала — число вызовов и сумма с сервера
   await expect(page.getByText(`Всего: ${calls(runs.total_runs)} · ${usd(runs.total_cost_usd)}`)).toBeVisible();
@@ -58,13 +58,13 @@ test('анализ → «ИИ и расходы»: вызовы и цена, к�
   const first = runs.items[0]!;
   const price = usd(first.cost_usd, first.cost_usd > 0 && first.cost_usd < 0.001 ? 4 : 3);
   if (isMobile) {
-    const list = page.getByRole('list', { name: 'Вызовы Claude, сначала новые' });
+    const list = page.getByRole('list', { name: 'Вызовы API, сначала новые' });
     await expect(list.getByRole('button')).toHaveCount(Math.min(runs.total_runs, 20));
     await expect(list.getByRole('button').first()).toContainText(price);
     await expect(list.getByRole('button').first()).toContainText(analysisNo(analysisId));
     await list.getByRole('button').first().click();
   } else {
-    const table = page.getByRole('table', { name: 'Вызовы Claude, сначала новые' });
+    const table = page.getByRole('table', { name: 'Вызовы API, сначала новые' });
     await expect(table.locator('tbody tr')).toHaveCount(Math.min(runs.total_runs, 20));
     const row = table.locator('tbody tr').first();
     await expect(row).toContainText(price);

@@ -12,7 +12,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.admin import cli
-from app.agent.config import load_agent_config
+from app.agent.config import AgentConfig, load_agent_config
+from app.agent.providers import ProviderKey
+from app.core.errors import AppError
 from app.db.models import (
     AgentRun,
     Dossier,
@@ -23,18 +25,22 @@ from app.db.models import (
     Prediction,
     Tournament,
 )
+from app.services import agent_smoke as smoke_service
 from app.services.agent_smoke import (
     NewsOptions,
     NewsSmokeReport,
     SmokeCall,
     SmokeReport,
+    estimate_news_smoke,
+    estimate_smoke,
+    max_smoke,
     news_config,
     run_news_smoke,
     run_smoke,
     smoke_match,
 )
 from tests.analysis_helpers import install, seed_world, set_admin_key
-from tests.claude_mock import PRICES_FROM, seed_prices
+from tests.claude_mock import PRICES_FROM, price_row, seed_prices
 from tests.fake_claude import FakeClaude
 
 
@@ -62,6 +68,46 @@ async def test_smoke_report(db: AsyncSession, world: dict[str, int], fake: FakeC
     assert {run.key_source for run in runs} == {"admin"}
     assert await db.scalar(select(func.count()).select_from(Prediction)) == 0
     assert await db.scalar(select(func.count()).select_from(PlayerNews)) == 0
+
+
+async def test_gemini_smoke_explicitly_skips_news_and_cache_requirement(
+    db: AsyncSession,
+    world: dict[str, int],
+    fake: FakeClaude,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = AgentConfig(
+        provider="gemini",
+        parse_model="gemini:test-model",
+        news_model="gemini:unused-news",
+        analysis_model="gemini:test-model",
+        news_enabled=False,
+    )
+    row = price_row("claude-opus-5-5")
+    row.model = "gemini:test-model"
+    db.add(row)
+    await db.commit()
+
+    async def selected(db: AsyncSession) -> AgentConfig:
+        return config
+
+    async def key(db: AsyncSession, **kwargs: object) -> str:
+        assert kwargs["provider"] == "gemini"
+        return ProviderKey("synthetic-test-secret", provider="gemini")
+
+    monkeypatch.setattr(smoke_service, "load_agent_config", selected)
+    monkeypatch.setattr(smoke_service, "key_for", key)
+    monkeypatch.setattr(fake, "_cache", lambda body: {})
+    report = await run_smoke(db)
+    assert [call.step for call in report.calls] == ["parse", "analysis", "analysis"]
+    assert report.problems() == [] and report.second_cache_read == 0
+    assert not report.check_news and not report.check_cache
+    assert await estimate_smoke(db, config) > 0
+    assert await max_smoke(db, config) >= await estimate_smoke(db, config)
+    # Даже оценка news-only не доходит до сети или отсутствующего тарифа новостей.
+    with pytest.raises(AppError) as caught:
+        await estimate_news_smoke(db, config)
+    assert caught.value.code == "provider.news_budget_unsupported"
 
 
 async def test_smoke_command(

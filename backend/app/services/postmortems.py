@@ -491,7 +491,7 @@ async def submit(
         return {**result, "sent": 0}
     try:
         price = await price_for(db, config.postmortem_model)
-        key = await key_for(db, key_source="admin", user_id=0)
+        key = await key_for(db, key_source="admin", user_id=0, provider=config.provider)
     except ClaudeStepError as exc:
         await db.commit()
         return {**result, "skipped": exc.code}

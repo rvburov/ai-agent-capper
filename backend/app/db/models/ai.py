@@ -3,6 +3,7 @@
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -26,6 +27,58 @@ from app.db.base import Base, BigIntPK, CreatedAtMixin, UpdatedAtMixin, UsdCost,
 SECRET_KINDS = ("anthropic_key",)
 KEY_SOURCES = ("admin", "own")
 AGENT_RUN_KINDS = ("parse", "news", "analysis", "refresh", "postmortem", "eval", "shadow")
+AI_PROVIDERS = ("anthropic", "openai", "deepseek", "kimi", "qwen", "gemini")
+
+
+class AiConnection(CreatedAtMixin, UpdatedAtMixin, Base):
+    """Отдельный ключ провайдера; общий ключ не принадлежит конкретному администратору."""
+
+    __tablename__ = "ai_connections"
+    __table_args__ = (
+        check_in("provider", AI_PROVIDERS, "provider"),
+        CheckConstraint(
+            "(scope = 'admin' AND user_id IS NULL) OR (scope = 'own' AND user_id IS NOT NULL)",
+            name="scope_owner",
+        ),
+        Index(
+            "uq_ai_connections_admin_provider",
+            "provider",
+            unique=True,
+            postgresql_where=text("scope = 'admin'"),
+        ),
+        Index(
+            "uq_ai_connections_own_provider",
+            "user_id",
+            "provider",
+            unique=True,
+            postgresql_where=text("scope = 'own'"),
+        ),
+        Index(
+            "uq_ai_connections_admin_active",
+            "scope",
+            unique=True,
+            postgresql_where=text("scope = 'admin' AND active"),
+        ),
+        Index(
+            "uq_ai_connections_own_active",
+            "user_id",
+            unique=True,
+            postgresql_where=text("scope = 'own' AND active"),
+        ),
+    )
+
+    id: Mapped[BigIntPK]
+    scope: Mapped[str] = mapped_column(String(8))
+    user_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="CASCADE")
+    )
+    provider: Mapped[str] = mapped_column(String(16))
+    ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
+    key_version: Mapped[int]
+    last4: Mapped[str] = mapped_column(String(4))
+    verified_at: Mapped[datetime | None]
+    config: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    active: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class UserSecret(CreatedAtMixin, UpdatedAtMixin, Base):
@@ -115,7 +168,8 @@ class AgentRun(CreatedAtMixin, Base):
     )
     kind: Mapped[str] = mapped_column(String(16))
     step: Mapped[int] = mapped_column(server_default="0")
-    model: Mapped[str] = mapped_column(String(64))
+    provider: Mapped[str] = mapped_column(String(16), server_default="anthropic")
+    model: Mapped[str] = mapped_column(String(160))
     effort: Mapped[str | None] = mapped_column(String(16))
     prompt_version: Mapped[str | None] = mapped_column(String(64))
     schema_version: Mapped[str | None] = mapped_column(String(32))
@@ -145,7 +199,7 @@ class ModelPrice(Base):
 
     __tablename__ = "model_prices"
 
-    model: Mapped[str] = mapped_column(String(64), primary_key=True)
+    model: Mapped[str] = mapped_column(String(160), primary_key=True)
     valid_from: Mapped[datetime] = mapped_column(primary_key=True)
     input: Mapped[Decimal] = mapped_column(Numeric(10, 4))
     output: Mapped[Decimal] = mapped_column(Numeric(10, 4))

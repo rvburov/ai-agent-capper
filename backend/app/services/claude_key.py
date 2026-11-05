@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.client import BASE_URL, client_for
 from app.agent.errors import NO_KEY, ClaudeStepError
+from app.agent.providers import ProviderId, ProviderKey
 from app.core.security import crypto
 from app.db.models import Analysis, AppSettings, UserSecret
 from app.db.models.ai import KEY_SOURCES
@@ -130,17 +131,33 @@ async def _own_key(db: AsyncSession, user_id: int) -> str:
     return key
 
 
-async def key_for(db: AsyncSession, *, key_source: str | None, user_id: int) -> str:
+async def key_for(
+    db: AsyncSession,
+    *,
+    key_source: str | None,
+    user_id: int,
+    provider: ProviderId | None = None,
+) -> str:
     """Ключ для вызова: admin — ключ администратора, own — свой ключ участника user_id.
     Нет ключа или он не расшифровывается — ClaudeStepError ai.no_key. Если ключ
     перешифрован новым мастер-ключом, нужен commit вызывающего (до вызова Claude)."""
     if key_source not in KEY_SOURCES:
         raise ClaudeStepError(NO_KEY, detail="no_key_source")
-    if key_source == "admin":
-        return await _admin_key(db)
-    return await _own_key(db, user_id)
+    from app.services.provider_connections import selected_connection
+
+    selected = await selected_connection(
+        db, key_source=key_source, user_id=user_id, provider=provider
+    )
+    return ProviderKey(selected.key, provider=selected.provider)
 
 
 async def key_for_run(db: AsyncSession, analysis: Analysis) -> str:
     """Ключ для вызова в анализе: по analysis.key_source, зафиксированному при запуске."""
-    return await key_for(db, key_source=analysis.key_source, user_id=analysis.user_id)
+    from typing import cast
+
+    return await key_for(
+        db,
+        key_source=analysis.key_source,
+        user_id=analysis.user_id,
+        provider=cast(ProviderId, analysis.provider),
+    )

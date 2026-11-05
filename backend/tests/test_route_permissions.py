@@ -28,6 +28,7 @@ from tests.test_admin_permissions import ADMIN_ROUTES
 from tests.test_foreign_objects import (
     FOREIGN_CASES,
     LESSON_ROUTES,
+    OWN_PROVIDER_ROUTES,
     SHARED_ROUTES,
     STRATEGY_ROUTES,
 )
@@ -99,7 +100,9 @@ def test_every_id_route_has_foreign_check() -> None:
         for method, path in APP_ROUTES
         if "{" in path and not path.startswith("/api/admin")
     }
-    assert with_id == set(FOREIGN_CASES) | SHARED_ROUTES | LESSON_ROUTES | STRATEGY_ROUTES
+    assert with_id == (
+        set(FOREIGN_CASES) | SHARED_ROUTES | LESSON_ROUTES | STRATEGY_ROUTES | OWN_PROVIDER_ROUTES
+    )
 
 
 def test_every_admin_route_has_permission_check() -> None:

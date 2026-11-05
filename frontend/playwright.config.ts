@@ -51,6 +51,10 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     serviceWorkers: 'block',
+    // В управляемой среде можно использовать установленный Chromium без загрузки браузера.
+    ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+      ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } }
+      : {}),
   },
   projects: [
     { name: 'shell', testMatch: 'shell.spec.ts', use: { ...devices['Desktop Chrome'] } },

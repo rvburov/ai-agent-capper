@@ -63,7 +63,7 @@ test('экспорт JSON и ZIP, согласие; удаление → экр�
 
   await page.goto('/profile/data');
   const exportCard = page.locator('#profile-export');
-  await expect(exportCard.getByText('без паролей, кодов 2FA и ключей Claude')).toBeVisible();
+  await expect(exportCard.getByText('без паролей, кодов 2FA и ключей API')).toBeVisible();
 
   // JSON — одним файлом
   let downloaded = page.waitForEvent('download');

@@ -188,6 +188,7 @@ class Analysis(CreatedAtMixin, UpdatedAtMixin, Base):
     )
     prompt_version: Mapped[str | None] = mapped_column(String(64))
     key_source: Mapped[str | None] = mapped_column(String(8))
+    provider: Mapped[str] = mapped_column(String(16), server_default="anthropic")
     started_at: Mapped[datetime | None]
     attempt: Mapped[int] = mapped_column(SmallInteger, server_default="0")
     # Ключ локали ошибки (errors.<код>), ее параметры и шаг, на котором анализ остановился
@@ -265,7 +266,7 @@ class Prediction(CreatedAtMixin, Base):
     ml_model_id: Mapped[str | None] = mapped_column(
         String(64), ForeignKey("ml_models.id", ondelete="SET NULL")
     )
-    llm_model: Mapped[str | None] = mapped_column(String(64))
+    llm_model: Mapped[str | None] = mapped_column(String(160))
     effort: Mapped[str | None] = mapped_column(String(16))
     prompt_version: Mapped[str | None] = mapped_column(String(64))
     # Коды уроков, которые были в промпте

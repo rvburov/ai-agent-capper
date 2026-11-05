@@ -356,11 +356,11 @@ describe('Новый анализ: черновик и «Изменить соб
     expect(launchReason()).toHaveTextContent('Текст не разобран — нажмите «Разобрать»');
     await user.click(screen.getByRole('button', { name: 'Разобрать' }));
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Claude сейчас перегружен. Нажмите «Разобрать» еще раз через несколько минут');
+    expect(alert).toHaveTextContent('ИИ сейчас перегружен. Нажмите «Разобрать» еще раз через несколько минут');
     expect(alert).not.toHaveTextContent(/Перезапустите анализ/);
     expect(launchReason()).toHaveTextContent('Текст не разобран — нажмите «Разобрать»');
     await user.click(screen.getByRole('button', { name: 'Разобрать' }));
-    expect(await screen.findByText('Claude ответил не по схеме. Нажмите «Разобрать» еще раз')).toBeInTheDocument();
+    expect(await screen.findByText('ИИ ответил не по схеме. Нажмите «Разобрать» еще раз')).toBeInTheDocument();
   });
 
   it('нет ключа администратора: администратору — задать ключ и ссылка, участнику — написать администратору', async () => {
@@ -368,12 +368,12 @@ describe('Новый анализ: черновик и «Изменить соб
     const noKey = {
       'GET /api/ai/budget': () =>
         json(aiBudget({ has_key: false, monthly_usd: null, left_usd: null, daily_analyses: null, reason_code: 'ai.no_admin_key' })),
-      'POST /api/analyses': () => apiError(409, 'ai.no_admin_key', 'Ключ Claude администратора не задан. Напишите администратору'),
+      'POST /api/analyses': () => apiError(409, 'ai.no_admin_key', 'Ключ ИИ администратора не задан. Напишите администратору'),
     };
     mockFetch(routes(noKey));
     renderNew('/new', ME_ADMIN);
     await waitFor(() =>
-      expect(launchReason()).toHaveTextContent('Ключ Claude администратора не задан. Задайте его в «Администрирование → Ключ и бюджет»'),
+      expect(launchReason()).toHaveTextContent('Ключ ИИ администратора не задан. Задайте его в «Администрирование → Ключ и бюджет»'),
     );
     expect(screen.getByRole('link', { name: 'Открыть «Ключ и бюджет»' })).toHaveAttribute('href', '/admin/key');
     await user.type(screen.getByLabelText('Текст событий'), 'Синнер vs Руне');
@@ -385,7 +385,7 @@ describe('Новый анализ: черновик и «Изменить соб
 
     mockFetch(routes(noKey));
     renderNew('/new', ME_MEMBER);
-    await waitFor(() => expect(launchReason()).toHaveTextContent('Ключ Claude администратора не задан. Напишите администратору'));
+    await waitFor(() => expect(launchReason()).toHaveTextContent('Ключ ИИ администратора не задан. Напишите администратору'));
     expect(screen.queryByRole('link', { name: 'Открыть «Ключ и бюджет»' })).not.toBeInTheDocument();
   });
 

@@ -56,6 +56,7 @@ export const SCREEN_SECTIONS = [
   'learning',
   'profile',
   'admin',
+  'providers',
 ] as const;
 
 /**
@@ -108,6 +109,7 @@ export const SCREEN_TEXTS = {
   'learning/LearningPage': ['learning', 'analysis.marketChip', 'analysis.marketName', 'costs.months'],
   'profile/ProfilePage': [
     'profile',
+    'providers',
     'admin.left',
     'admin.limitShort',
     'admin.limitText',
@@ -124,6 +126,7 @@ export const SCREEN_TEXTS = {
   'profile/deletion/DeletionPendingScreen': ['profile.deletion'],
   'admin/AdminPage': [
     'admin',
+    'providers',
     'analysis.marketChip',
     'analysis.marketName',
     'analytics.markets',

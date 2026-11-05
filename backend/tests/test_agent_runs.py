@@ -103,6 +103,14 @@ def test_cost_example_from_token_economy() -> None:
     assert cost_usd(OPUS, usage) == Decimal("0.217500")
 
 
+@pytest.mark.parametrize("provider", ["openai", "deepseek", "kimi", "qwen", "gemini"])
+def test_foreground_queue_never_gets_anthropic_batch_discount(provider: str) -> None:
+    price = price_row("claude-opus-5-5")
+    price.model = f"{provider}:configured-model"
+    usage = Usage(input_tokens=1_000_000, output_tokens=1_000_000, batch=True)
+    assert cost_usd(price, usage) == price.input + price.output
+
+
 def test_cost_every_price_and_searches() -> None:
     usage = Usage(
         input_tokens=1_000_000,

@@ -40,6 +40,7 @@ from app.db.models import (
     AccessCode,
     AdminAuditLog,
     AgentRun,
+    AiConnection,
     AiLimit,
     Analysis,
     BankrollLedger,
@@ -527,6 +528,7 @@ async def _erase_personal_data(db: AsyncSession, user: User) -> None:
         # Прогоны eval этих стратегий удаляются каскадом
         delete(StrategyVersion).where(StrategyVersion.user_id == uid),
         delete(UserSecret).where(UserSecret.user_id == uid),
+        delete(AiConnection).where(AiConnection.user_id == uid),
         delete(AiLimit).where(AiLimit.user_id == uid),
         # Этап 4: «Мои букмекеры», ответственная игра, настройки уведомлений
         delete(Bookmaker).where(Bookmaker.user_id == uid),

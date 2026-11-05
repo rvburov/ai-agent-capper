@@ -395,6 +395,7 @@ async def start(
     run.metrics = {
         "kind": KIND,
         "status": "pending",
+        "agent_config": config.model_dump(mode="json"),
         "lesson_id": lesson.id,
         "lesson_code": lesson.code,
         "admin_id": admin.id,
@@ -567,7 +568,12 @@ async def _prepare_and_submit(
         await db.rollback()
         await _fail(db, eval_run_id, "lesson_missing")
         return "failed"
-    config = await load_agent_config(db)
+    snapshot = metrics.get("agent_config")
+    config = (
+        AgentConfig.model_validate(snapshot)
+        if isinstance(snapshot, dict)
+        else await load_agent_config(db, provider="anthropic")
+    )
     version = await db.get(StrategyVersion, run.strategy_version_id)
     base = system_prompt_of(version)
     with_prompt = lesson_prompt(base, await prompt_lessons(db), lesson)
@@ -637,7 +643,7 @@ async def _prepare_and_submit(
         await _fail(db, eval_run_id, "budget")
         return "failed"
     try:
-        key = await key_for(db, key_source="admin", user_id=0)
+        key = await key_for(db, key_source="admin", user_id=0, provider=config.provider)
     except ClaudeStepError as exc:
         await db.commit()
         await _fail(db, eval_run_id, exc.code)

@@ -41,6 +41,7 @@ from sqlalchemy.orm import aliased
 from app.core.csv_safe import safe_text
 from app.db.models import (
     AgentRun,
+    AiConnection,
     AiLimit,
     Analysis,
     BankrollLedger,
@@ -208,6 +209,7 @@ def _analyses(uid: int) -> _Query:
             Analysis.strategy_version_id,
             Analysis.prompt_version,
             Analysis.key_source,
+            Analysis.provider,
             Analysis.started_at,
             Analysis.attempt,
             Analysis.result,
@@ -264,6 +266,7 @@ def _agent_runs(uid: int) -> _Query:
             AgentRun.step,
             AgentRun.analysis_id,
             AgentRun.key_source,
+            AgentRun.provider,
             AgentRun.model,
             AgentRun.effort,
             AgentRun.prompt_version,
@@ -300,6 +303,22 @@ def _strategies(uid: int) -> _Query:
         )
         .where(StrategyVersion.user_id == uid)
         .order_by(StrategyVersion.id)
+    )
+
+
+def _ai_connections(uid: int) -> _Query:
+    """Только метаданные личных подключений; шифротекст и ключи не экспортируются."""
+    return (
+        select(
+            AiConnection.provider,
+            AiConnection.active,
+            AiConnection.verified_at,
+            AiConnection.config,
+            AiConnection.created_at,
+            AiConnection.updated_at,
+        )
+        .where(AiConnection.scope == "own", AiConnection.user_id == uid)
+        .order_by(AiConnection.provider)
     )
 
 
@@ -496,6 +515,7 @@ TABLES: tuple[_Table, ...] = (
     _Table("postmortems", _postmortems),
     _Table("weekly_reports", _weekly_reports),
     _Table("ai_runs", _agent_runs),
+    _Table("ai_connections", _ai_connections),
     _Table("ai_limit", _ai_limit),
     _Table("notification_prefs", _notification_prefs),
     _Table("push_subscriptions", _push_subscriptions),

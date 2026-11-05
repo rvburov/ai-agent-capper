@@ -2,6 +2,8 @@ import type { Page, Route } from '@playwright/test';
 
 import type { components } from '../src/api/schema';
 import { aiBudget } from '../src/features/ai/testData';
+import { providerConnection, providersResponse } from '../src/features/ai/providersTestData';
+import { playLimitsOut } from '../src/features/bank/testData';
 import { rankingOut } from '../src/features/players/testData';
 // та же стратегия v3, что strategyV3() unit-тестов (Node требует атрибут у JSON)
 import strategy from '../src/features/analysis/fixtures/strategy.json' with { type: 'json' };
@@ -407,7 +409,22 @@ function betsSummaryOut(): Schemas['BetsSummaryOut'] {
  * обработчик; для главной — dashboardApi(). Остальное — 404.
  */
 export async function mockApi(page: Page, me: Me | null, api: Record<string, MockReply> = {}): Promise<void> {
-  const replies: Record<string, MockReply> = { 'GET /api/settings': SETTINGS, ...api };
+  const ownProviders = providersResponse('own', {
+    mode: me?.ai_mode ?? 'shared',
+    connections: providersResponse().connections.map(connection => providerConnection(connection.provider, {
+      has_key: false, last4: null, verified_at: null, active: false, settings: null, legacy: false, ready: false,
+    })),
+  });
+  const replies: Record<string, MockReply> = {
+    'GET /api/settings': SETTINGS,
+    'GET /api/me/sessions': [],
+    'GET /api/me/login-events': [],
+    'GET /api/me/recovery-codes': { left: 8, total: 8, created_at: '2026-10-01T09:00:00Z' } satisfies Schemas['RecoveryCodesStatusOut'],
+    'GET /api/me/play-limits': playLimitsOut(),
+    'GET /api/me/ai-providers': ownProviders,
+    ...(me?.role === 'admin' ? { 'GET /api/admin/ai/providers': providersResponse() } : {}),
+    ...api,
+  };
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
     const reply = replies[`${route.request().method()} ${url.pathname}`];
