@@ -245,7 +245,7 @@ test('анализ → ставка → файл tennis-data → авторас�
       await expect(run).toBeEnabled();
       await layoutPhones(adminPage, () => adminPage.getByRole('dialog'));
       await run.click();
-      await expect(dialog.getByText(/Пакет отправлен: \d+ запрос/)).toBeVisible();
+      await expect(dialog.getByText(/Задание отправлено: \d+ запрос/)).toBeVisible();
       await learningSeed(['collect']);
       await expect(dialog.getByText('Ждет вашего решения')).toBeVisible({ timeout: 20_000 });
       await dialog.getByRole('button', { name: 'Включить в инструкции' }).click();

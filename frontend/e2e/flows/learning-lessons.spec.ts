@@ -85,7 +85,7 @@ test('урок-гипотеза → быстрая проверка на под�
       await expect(run).toBeEnabled();
       await layoutPhones(page, () => page.getByRole('dialog'));
       await run.click();
-      await expect(dialog.getByText(/Пакет отправлен: \d+ запрос/)).toBeVisible();
+      await expect(dialog.getByText(/Задание отправлено: \d+ запрос/)).toBeVisible();
 
       // 4. Пакет ушел к поддельному Claude — собираем тем же кодом, что воркер по расписанию
       await learningSeed(['collect']);
