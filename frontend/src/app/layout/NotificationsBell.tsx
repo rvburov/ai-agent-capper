@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 
 import { Button, Icon, Spinner } from '../../components';
 import {
@@ -40,6 +40,7 @@ function popPosition(button: HTMLElement): CSSProperties {
 export function NotificationsBell() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const query = useNotifications();
   const markRead = useMarkNotificationRead();
   const markAll = useMarkAllNotificationsRead();
@@ -134,7 +135,9 @@ export function NotificationsBell() {
     const link = notificationLink(item);
     if (link) {
       close(false);
-      void navigate(link);
+      // Текущий экран уже перечитывается по виду уведомления. Повторная навигация на тот же
+      // адрес сбрасывает прокрутку и может закрыть меню действий, открытое сразу после него.
+      if (link !== `${location.pathname}${location.search}${location.hash}`) void navigate(link);
     }
   }
 

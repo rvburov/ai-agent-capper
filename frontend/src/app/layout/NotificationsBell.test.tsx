@@ -43,7 +43,7 @@ const ITEMS = [
 
 type Item = (typeof ITEMS)[number] | { id: number; kind: string; title: string; body: string; link: string | null; created_at: string; read_at: string | null; outcome?: string | null };
 
-function setup({ items = ITEMS as readonly Item[], prefs = memberPrefsOut() }: { items?: readonly Item[]; prefs?: ReturnType<typeof memberPrefsOut> } = {}) {
+function setup({ items = ITEMS as readonly Item[], prefs = memberPrefsOut(), initialEntry = '/' }: { items?: readonly Item[]; prefs?: ReturnType<typeof memberPrefsOut>; initialEntry?: string } = {}) {
   document.cookie = 'capper_csrf=tok; path=/';
   const ITEMS_ = items;
   const read = new Set(ITEMS_.filter((n) => n.read_at).map((n) => n.id));
@@ -70,10 +70,10 @@ function setup({ items = ITEMS as readonly Item[], prefs = memberPrefsOut() }: {
       { path: '/profile/:tab', element: <p>Безопасность</p> },
       { path: '/bets', element: <p>Ставки</p> },
       { path: '/learning/:tab?', element: <p>Обучение модели</p> },
-      { path: '/admin/:tab?', element: <p>Администрирование</p> },
+      { path: '/admin/:tab?', element: <><NotificationsBell /><p>Администрирование</p></> },
       { path: '/analysis/:id', element: <p>Анализ</p> },
     ],
-    { initialEntries: ['/'] },
+    { initialEntries: [initialEntry] },
   );
   render(
     <QueryClientProvider client={createQueryClient()}>
@@ -101,6 +101,48 @@ describe('колокольчик', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/profile/security'));
     expect(calls.some((r) => r.method === 'POST' && r.url.endsWith('/api/me/notifications/7/read'))).toBe(true);
   });
+
+  it.each(['/admin/users', '/admin/users?filter=own#requests'])(
+    'уведомление на текущий адрес %s: прочитано, окно закрыто, история и экран сохраняются',
+    async (initialEntry) => {
+      const { calls, router } = setup({
+        initialEntry,
+        items: [{ id: 42, kind: 'ai_mode_request', title: 'Участник просит вернуть ключ администратора', body: '', link: initialEntry, created_at: '2026-10-08T09:00:00Z', read_at: null }],
+      });
+      const user = userEvent.setup();
+      const location = router.state.location;
+      const historyAction = router.state.historyAction;
+      await user.click(await screen.findByRole('button', { name: 'Уведомления: непрочитанных 1' }));
+      await user.click(within(screen.getByRole('dialog', { name: 'Уведомления' })).getByRole('button', { name: /Участник просит вернуть ключ администратора/ }));
+
+      await waitFor(() => expect(calls.some((request) => request.method === 'POST' && request.url.endsWith('/api/me/notifications/42/read'))).toBe(true));
+      expect(await screen.findByRole('button', { name: 'Уведомления' })).toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'Уведомления' })).not.toBeInTheDocument();
+      expect(router.state.location).toEqual(location);
+      expect(router.state.location.key).toBe(location.key);
+      expect(router.state.historyAction).toBe(historyAction);
+    },
+  );
+
+  it.each(['/admin/users?filter=own#top', '/admin/users?filter=all#requests'])(
+    'уведомление на тот же путь с другим query или hash %s: переход сохраняется',
+    async (link) => {
+      const { calls, router } = setup({
+        initialEntry: '/admin/users?filter=all#top',
+        items: [{ id: 42, kind: 'ai_mode_request', title: 'Участник просит вернуть ключ администратора', body: '', link, created_at: '2026-10-08T09:00:00Z', read_at: null }],
+      });
+      const user = userEvent.setup();
+      const locationKey = router.state.location.key;
+      await user.click(await screen.findByRole('button', { name: 'Уведомления: непрочитанных 1' }));
+      await user.click(within(screen.getByRole('dialog', { name: 'Уведомления' })).getByRole('button', { name: /Участник просит вернуть ключ администратора/ }));
+
+      await waitFor(() => expect(router.state.location.pathname + router.state.location.search + router.state.location.hash).toBe(link));
+      expect(router.state.location.key).not.toBe(locationKey);
+      expect(router.state.historyAction).toBe('PUSH');
+      expect(screen.queryByRole('dialog', { name: 'Уведомления' })).not.toBeInTheDocument();
+      await waitFor(() => expect(calls.some((request) => request.method === 'POST' && request.url.endsWith('/api/me/notifications/42/read'))).toBe(true));
+    },
+  );
 
   it('уведомление без ссылки отмечается прочитанным, список остается открытым', async () => {
     const { calls } = setup();
