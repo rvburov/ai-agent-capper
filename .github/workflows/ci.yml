@@ -195,7 +195,9 @@ jobs:
 
   e2e:
     name: Сквозные тесты в браузере
-    runs-on: ubuntu-latest
+    # Закрепленная версия Playwright поддерживает Chromium на Ubuntu 24.04.
+    # ubuntu-latest уже перешел на 26.04, где установка этого браузера не проходит.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
       run:
