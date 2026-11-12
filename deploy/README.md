@@ -21,7 +21,7 @@
                      /srv (React)           backup ─▶ postgres, S3
 ```
 
-- **caddy** — образ из `frontend/Dockerfile`: внутри собранный интерфейс и этот `Caddyfile`. Сертификат Let's Encrypt выпускает и продлевает сам.
+- **caddy** — образ из `frontend/Dockerfile`: внутри собранный интерфейс и этот `Caddyfile`. Сертификат Let's Encrypt выпускает и продлевает сам. Это и общий вход сервера для других сайтов владельца (Р31, раздел 11).
 - **api** и **worker** — один образ из `backend/Dockerfile`. API — uvicorn, воркер — arq (`python -m app.workers.main`): анализы, ночная очистка сеансов и журнала входов (03:15 UTC), обновление данных о матчах (05:25 UTC, час — `CAPPER_DATA_UPDATE_HOUR_UTC`) и раз в 5 минут уборка зависших анализов: анализ без движения дольше 15 минут переходит в «сбой» (`analysis.worker_lost`), участник перезапускает его с упавшего шага. Оба без root, файловая система только для чтения.
 - **postgres** 18 и **redis** 8 — только во внутренней сети docker, наружу не открыты. Данные — в томах `capper_postgres-data` и `capper_redis-data` (у Redis включен AOF).
 - **backup** — ночной `pg_dump`, шифрование age, выгрузка в S3, ежемесячная проверка восстановления.
@@ -301,6 +301,34 @@ bash deploy.sh
 | Уведомление «Архив матчей давно не обновлялся» | `docker compose logs worker \| grep update_data` и последние строки `ingestion_runs` (колонка `error`). Запустить вручную — `docker compose exec api python -m app.ingest.update`. Ответ 403 от tennis-data — ручная загрузка (раздел 7, «Данные о матчах»). «В источнике … нет файлов: atp_matches_ГОД.csv» за прошлый год — архив Сакманна отстал больше чем на год (в январе ночное обновление берет и прошлый год). С февраля ночью грузится только текущий год, вручную — `--years` без этого года |
 
 После перезагрузки сервера сервисы поднимаются сами (`restart: unless-stopped`).
+
+## 11. Другие сайты на этом сервере
+
+Порты 80 и 443 на сервере одни, их держит Caddy capper. Другие сайты владельца (Р31, сейчас
+[Private Gateway Web](https://github.com/rvburov/private-gateway-web), домен
+`private-gateway.duckdns.org`) входят через него и новых портов не открывают:
+
+```
+Интернет ─ 443 ─▶ caddy capper ─┬─ домен capper ──────▶ api capper
+                                └─ домен сайта ─ сеть caddy-ingress ─▶ контейнер сайта
+```
+
+- Сайт описывается файлом `deploy/caddy-sites/<имя>.caddy` (на сервере
+  `/opt/ai_agent_capper/deploy/caddy-sites`): блок домена с `reverse_proxy` на контейнер сайта.
+  Папка в git не попадает, файл пишет и проверяет скрипт деплоя того сайта, затем
+  перезагружает конфигурацию Caddy (`caddy reload`). Сертификат для домена Caddy выпускает сам.
+- `caddy-ingress` — внутренняя сеть docker без выхода наружу, ее создает этот
+  `docker-compose.yml` (подсеть `CAPPER_INGRESS_SUBNET`, по умолчанию `10.204.0.0/24`).
+  Контейнер сайта подключается к ней как к внешней сети. От адресов этой подсети сайт
+  верит заголовку `X-Forwarded-For`: Caddy capper ставит в него настоящий IP посетителя.
+- В `caddy-ingress` подключается только контейнер входа сайта под уникальным именем
+  (у Private Gateway Web — `private-gateway-web`). Имена сервисов capper (`api`, `caddy`)
+  другим сайтам в этой сети не использовать: Caddy capper ищет по ним свой API.
+- У сайта свои контейнеры, база, секреты, деплой и бэкапы. Деплой capper их не трогает:
+  при перезапуске caddy сайт недоступен несколько секунд, как и capper.
+- Пустая папка ничего не меняет: Caddy пишет предупреждение `No files matching import glob
+  pattern` и работает как раньше. Отключить сайт — удалить его файл и выполнить
+  `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`.
 
 ## Проверка на своей машине
 

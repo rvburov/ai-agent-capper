@@ -89,7 +89,11 @@ services:
     volumes:
       - caddy-data:/data
       - caddy-config:/config
-    networks: [edge]
+      # Файлы других сайтов сервера (Caddyfile, import; Р31): deploy/caddy-sites, в git не
+      # попадает. Пишут их скрипты деплоя тех сайтов, Caddy только читает. Нет папки —
+      # docker создаст пустую
+      - ${CAPPER_EXTRA_SITES_DIR:-./caddy-sites}:/etc/caddy/sites:ro
+    networks: [edge, ingress]
     depends_on: [api]
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
@@ -249,6 +253,15 @@ networks:
         - subnet: ${CAPPER_EDGE_SUBNET:-10.203.0.0/24}
         - subnet: ${CAPPER_EDGE_SUBNET6:-fd00:ca9e:203::/64}
   backend: {}
+  # Общая сеть входа (Р31): к ней как к внешней сети caddy-ingress подключаются контейнеры
+  # других сайтов сервера, Caddy передает им запросы их доменов. Выхода наружу у сети нет.
+  # Подсеть знают и эти сайты: от ее адресов они верят X-Forwarded-For с IP посетителя
+  ingress:
+    name: caddy-ingress
+    internal: true
+    ipam:
+      config:
+        - subnet: ${CAPPER_INGRESS_SUBNET:-10.204.0.0/24}
 
 volumes:
   postgres-data:

@@ -2,6 +2,9 @@
 .env
 *.env
 
+# Файлы других сайтов сервера для Caddy (Р31): их пишут скрипты деплоя тех сайтов
+deploy/caddy-sites/
+
 # Python
 __pycache__/
 *.py[cod]
