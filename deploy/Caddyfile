@@ -5,15 +5,24 @@
 # продлевает сам, нужны DNS-запись A на сервер и открытые порты 80 и 443.
 # CAPPER_DOMAIN=localhost — локальный сертификат от CA самого Caddy: так весь стек
 # проверяется без домена (curl -k https://localhost/api/health).
+#
+# На сервере с общим входом edge (/opt/edge, deploy/docker-compose.edge.yml) порты 80 и 443
+# и сертификат держит edge, а этот Caddy отдает сайт по HTTP внутри сети caddy-ingress:
+# CAPPER_DOMAIN=http://<домен>. IP посетителя тогда берется из X-Forwarded-For, но только
+# от подсети caddy-ingress (CAPPER_TRUSTED_PROXIES). Без edge доверенных адресов нет.
 {
 	# В контейнере некуда устанавливать локальный CA Caddy, предупреждение не нужно
 	skip_install_trust
+	servers {
+		trusted_proxies static {$CAPPER_TRUSTED_PROXIES:127.0.0.1/32}
+		trusted_proxies_strict
+		client_ip_headers X-Forwarded-For
+	}
 }
 
-# Другие сайты этого сервера (Р31, сейчас Private Gateway Web): по файлу <имя>.caddy на сайт
-# в папке deploy/caddy-sites (на сервере /opt/ai_agent_capper/deploy/caddy-sites), их пишет
-# скрипт деплоя того сайта. Пустая папка ничего не меняет. Запросы сайту идут по общей
-# сети caddy-ingress (docker-compose.yml)
+# Другие сайты (Р31) — по файлу <имя>.caddy в deploy/caddy-sites. На сервере с edge они
+# подключаются к нему (/opt/edge/sites), а эта папка пустая. Запросы сайту идут по общей
+# сети caddy-ingress
 import /etc/caddy/sites/*.caddy
 
 {$CAPPER_DOMAIN} {
@@ -51,16 +60,20 @@ import /etc/caddy/sites/*.caddy
 		request_body {
 			max_size 11MB
 		}
-		reverse_proxy api:8000
+		reverse_proxy api:8000 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 
 	handle /api/* {
 		request_body {
 			max_size 5MB
 		}
-		# X-Forwarded-For Caddy ставит сам и не верит такому заголовку от клиента.
-		# API берет из него IP клиента только от адресов сети edge (docker-compose.yml)
+		# X-Forwarded-For — один адрес {client_ip}: адрес соединения или, за доверенным
+		# общим входом edge, IP посетителя от него. Заголовку от клиента Caddy не верит.
+		# API берет IP только от адресов сети edge стека (docker-compose.yml)
 		reverse_proxy api:8000 {
+			header_up X-Forwarded-For {client_ip}
 			# События SSE уходят в браузер сразу, без буферизации
 			flush_interval -1
 		}

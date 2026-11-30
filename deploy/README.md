@@ -21,7 +21,7 @@
                      /srv (React)           backup ─▶ postgres, S3
 ```
 
-- **caddy** — образ из `frontend/Dockerfile`: внутри собранный интерфейс и этот `Caddyfile`. Сертификат Let's Encrypt выпускает и продлевает сам. Это и общий вход сервера для других сайтов владельца (Р31, раздел 11).
+- **caddy** — образ из `frontend/Dockerfile`: внутри собранный интерфейс и этот `Caddyfile`. Сертификат Let's Encrypt выпускает и продлевает сам. На сервере стоит за общим входом edge и работает по HTTP (раздел 11).
 - **api** и **worker** — один образ из `backend/Dockerfile`. API — uvicorn, воркер — arq (`python -m app.workers.main`): анализы, ночная очистка сеансов и журнала входов (03:15 UTC), обновление данных о матчах (05:25 UTC, час — `CAPPER_DATA_UPDATE_HOUR_UTC`) и раз в 5 минут уборка зависших анализов: анализ без движения дольше 15 минут переходит в «сбой» (`analysis.worker_lost`), участник перезапускает его с упавшего шага. Оба без root, файловая система только для чтения.
 - **postgres** 18 и **redis** 8 — только во внутренней сети docker, наружу не открыты. Данные — в томах `capper_postgres-data` и `capper_redis-data` (у Redis включен AOF).
 - **backup** — ночной `pg_dump`, шифрование age, выгрузка в S3, ежемесячная проверка восстановления.
@@ -304,31 +304,35 @@ bash deploy.sh
 
 ## 11. Другие сайты на этом сервере
 
-Порты 80 и 443 на сервере одни, их держит Caddy capper. Другие сайты владельца (Р31, сейчас
-[Private Gateway Web](https://github.com/rvburov/private-gateway-web), домен
-`private-gateway.duckdns.org`) входят через него и новых портов не открывают:
+С 30.11.2026 порты 80 и 443 держит **общий вход edge** — отдельный Caddy в `/opt/edge`
+(код у владельца в `~/dev/edge`, без GitHub; до этого вход был в этом стеке, Р31). Capper,
+[Private Gateway Web](https://github.com/rvburov/private-gateway-web) и следующие сайты
+стоят за ним одинаково и своих портов наружу не открывают:
 
 ```
-Интернет ─ 443 ─▶ caddy capper ─┬─ домен capper ──────▶ api capper
-                                └─ домен сайта ─ сеть caddy-ingress ─▶ контейнер сайта
+Интернет ─ 80/443 ─▶ edge (/opt/edge) ─┬─ домен capper ─ caddy-ingress ─▶ caddy capper ─▶ api
+                                        └─ домен сайта ─ caddy-ingress ─▶ контейнер сайта
 ```
 
-- Сайт описывается файлом `deploy/caddy-sites/<имя>.caddy` (на сервере
-  `/opt/ai_agent_capper/deploy/caddy-sites`): блок домена с `reverse_proxy` на контейнер сайта.
-  Папка в git не попадает, файл пишет и проверяет скрипт деплоя того сайта, затем
-  перезагружает конфигурацию Caddy (`caddy reload`). Сертификат для домена Caddy выпускает сам.
-- `caddy-ingress` — внутренняя сеть docker без выхода наружу, ее создает этот
-  `docker-compose.yml` (подсеть `CAPPER_INGRESS_SUBNET`, по умолчанию `10.204.0.0/24`).
-  Контейнер сайта подключается к ней как к внешней сети. От адресов этой подсети сайт
-  верит заголовку `X-Forwarded-For`: Caddy capper ставит в него настоящий IP посетителя.
-- В `caddy-ingress` подключается только контейнер входа сайта под уникальным именем
-  (у Private Gateway Web — `private-gateway-web`). Имена сервисов capper (`api`, `caddy`)
-  другим сайтам в этой сети не использовать: Caddy capper ищет по ним свой API.
-- У сайта свои контейнеры, база, секреты, деплой и бэкапы. Деплой capper их не трогает:
-  при перезапуске caddy сайт недоступен несколько секунд, как и capper.
-- Пустая папка ничего не меняет: Caddy пишет предупреждение `No files matching import glob
-  pattern` и работает как раньше. Отключить сайт — удалить его файл и выполнить
-  `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`.
+- На сервере в `deploy/.env` строка `COMPOSE_FILE=docker-compose.yml:docker-compose.edge.yml`.
+  Файл `docker-compose.edge.yml` снимает с caddy порты, отдает сайт по HTTP
+  (`CAPPER_DOMAIN=http://<домен>`) в сети `caddy-ingress` под именем `capper` и разрешает
+  верить `X-Forwarded-For` только от подсети этой сети (`CAPPER_TRUSTED_PROXIES`). Caddy capper
+  передает API один адрес — IP посетителя; подмену заголовка посетителем он отбрасывает.
+- Локально (`deploy/local.sh`) и в CI этого файла нет: caddy, как раньше, сам на 443
+  с сертификатом для localhost.
+- Файл домена capper для edge — `~/dev/edge/sites/capper.caddy` (ставит `edge.sh install`),
+  файлы других сайтов в `/opt/edge/sites` пишут их скрипты деплоя. Папка `deploy/caddy-sites`
+  на сервере пустая.
+- `caddy-ingress` — внутренняя сеть docker без выхода наружу (`10.204.0.0/24`). На сервере
+  для capper она внешняя, ее создает `edge.sh install`. В нее подключается только контейнер
+  входа каждого сайта под уникальным именем. Имена сервисов capper (`api`, `caddy`) другим
+  сайтам в этой сети не использовать: Caddy capper ищет по ним свой API.
+- Деплой capper сайты и edge не трогает. Пока перезапускается caddy capper, edge отвечает
+  на домен capper ошибкой 502, остальные сайты работают.
+- Откат capper на коммит раньше выноса входа (раньше «Deploy: capper за общим входом edge»)
+  невозможен без возврата входа: старый `docker-compose.yml` займет порты edge. Сначала
+  остановить edge (`cd /opt/edge && docker compose stop`) и убрать строку `COMPOSE_FILE`.
 
 ## Проверка на своей машине
 

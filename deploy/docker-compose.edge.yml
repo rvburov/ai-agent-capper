@@ -1,0 +1,28 @@
+# Сервер с общим входом edge (/opt/edge, вынесен из этого стека 30.11.2026): порты 80 и 443,
+# сертификаты и домен держит edge, а Caddy capper отдает сайт по HTTP только в сети
+# caddy-ingress под именем capper. Файл сайта для edge — capper.caddy в ~/dev/edge/sites.
+# Включается строкой в deploy/.env на сервере:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.edge.yml
+# Локально (deploy/local.sh) и в CI этот файл не используется: там Caddy capper сам на 443.
+services:
+  caddy:
+    ports: !reset []
+    environment:
+      # Сайт по HTTP: сертификат не нужен, auto HTTPS для http:// адреса выключен
+      CAPPER_DOMAIN: http://${CAPPER_DOMAIN:?задайте CAPPER_DOMAIN в deploy/.env}
+      # X-Forwarded-For с IP посетителя — только от edge, из сети caddy-ingress
+      CAPPER_TRUSTED_PROXIES: ${CAPPER_INGRESS_SUBNET:-10.204.0.0/24}
+    # Без папки файлов других сайтов: они подключены к edge
+    volumes: !override
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      edge: {}
+      ingress:
+        aliases: [capper]
+
+networks:
+  # Сеть общего входа создает edge (edge.sh install), стек capper ею не управляет
+  ingress: !override
+    name: caddy-ingress
+    external: true
