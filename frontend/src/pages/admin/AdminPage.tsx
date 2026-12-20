@@ -1,17 +1,17 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useParams } from 'react-router';
 
 import { useMe, type Me } from '../../api/hooks/useMe';
+import { ChunkLoadError } from '../../app/lazyPage';
 import { ADMIN_TABS, paths, type AdminTab } from '../../app/paths';
-import { Button, Icon, Skeleton, Tabs, type IconName } from '../../components';
+import { Button, Card, Icon, Skeleton, Tabs, type IconName } from '../../components';
 import { summarize } from '../../features/admin/people';
 import { decisionsCount, useAdminAttention } from '../../features/admin/useAdminAttention';
 import { useAdminUsers } from '../../features/admin/useAdminUsers';
 import { useInvites } from '../../features/admin/useInvites';
 import { AccessTab } from './AccessTab';
 import { AuditTab } from './AuditTab';
-import { DataTab } from './DataTab';
 import { InviteModal } from './InviteModal';
 import { InvitesTab } from './InvitesTab';
 import { KeyTab } from './KeyTab';
@@ -22,6 +22,18 @@ import { SummaryTab } from './SummaryTab';
 import { UsageTab } from './UsageTab';
 import { UsersTab } from './UsersTab';
 import './admin.css';
+
+// «Данные» открывают раз в неделю — отдельным файлом: раздел близок к бюджету JS (bundleBudget).
+// Тексты вкладки приходят вместе с текстами раздела. ChunkLoadError — чтобы после выкладки
+// открытая со вчера страница перезагрузилась сама (RouteError)
+const DataTab = lazy(() =>
+  import('./DataTab').then(
+    (m) => ({ default: m.DataTab }),
+    (error: unknown) => {
+      throw new ChunkLoadError(error);
+    },
+  ),
+);
 
 const ICONS: Record<AdminTab, IconName> = {
   overview: 'layers',
@@ -98,7 +110,17 @@ export function AdminPage() {
         {active === 'access' && <AccessTab me={me} />}
         {active === 'key' && <KeyTab me={me} />}
         {active === 'usage' && <UsageTab me={me} />}
-        {active === 'data' && <DataTab />}
+        {active === 'data' && (
+          <Suspense
+            fallback={
+              <Card>
+                <Skeleton lines={4} />
+              </Card>
+            }
+          >
+            <DataTab />
+          </Suspense>
+        )}
         {active === 'settings' && <SettingsTab />}
         {active === 'audit' && <AuditTab />}
         {active === 'message' && <MessagesTab me={me} />}
